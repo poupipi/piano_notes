@@ -1,45 +1,55 @@
 package com.pianonotes.game
 
-import com.pianonotes.model.TargetNote
+import com.pianonotes.model.DifficultyLevel
+import com.pianonotes.model.NoteCatalog
+import com.pianonotes.model.StaffNote
 import kotlin.random.Random
 
 /**
- * Generates notes across Do4..Do5 using a shuffled bag so every note appears regularly
- * and the exact same note never repeats twice in a row.
+ * Generates notes for the chosen [DifficultyLevel] using a shuffled bag so every note
+ * (and both sharp/flat spellings & clefs when enabled) appears regularly, while never
+ * repeating the exact same MIDI pitch twice in a row.
  */
 class NoteGenerator(
     private val random: Random = Random.Default
 ) {
-    private val bag = ArrayDeque<TargetNote>()
-    private var lastNote: TargetNote? = null
+    private var level: DifficultyLevel = DifficultyLevel.LEVEL_1_TREBLE_NATURAL
+    private val bag = ArrayDeque<StaffNote>()
+    private var lastMidi: Int? = null
 
-    fun reset() {
+    fun reset(difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_TREBLE_NATURAL) {
+        level = difficulty
         bag.clear()
-        lastNote = null
+        lastMidi = null
     }
 
-    fun nextNote(): TargetNote {
+    fun nextNote(): StaffNote {
         if (bag.isEmpty()) {
             refillBag()
         }
         var candidate = bag.removeFirst()
-        if (candidate == lastNote && bag.isNotEmpty()) {
+        // Avoid repeating the exact same piano key twice in a row (even enharmonically, e.g. Do#4 -> Reb4)
+        var attempts = 0
+        while (candidate.midiNumber == lastMidi && attempts < bag.size) {
             bag.addLast(candidate)
             candidate = bag.removeFirst()
+            attempts++
         }
-        lastNote = candidate
+        lastMidi = candidate.midiNumber
         return candidate
     }
 
     private fun refillBag() {
-        val shuffled = TargetNote.entries.toMutableList()
-        shuffled.shuffle(random)
-        if (lastNote != null && shuffled.first() == lastNote && shuffled.size > 1) {
-            val swapIndex = random.nextInt(1, shuffled.size)
-            val tmp = shuffled[0]
-            shuffled[0] = shuffled[swapIndex]
-            shuffled[swapIndex] = tmp
+        val pool = NoteCatalog.notesForLevel(level).toMutableList()
+        pool.shuffle(random)
+        if (lastMidi != null && pool.first().midiNumber == lastMidi && pool.size > 1) {
+            val swapIndex = pool.indexOfFirst { it.midiNumber != lastMidi }
+            if (swapIndex > 0) {
+                val tmp = pool[0]
+                pool[0] = pool[swapIndex]
+                pool[swapIndex] = tmp
+            }
         }
-        bag.addAll(shuffled)
+        bag.addAll(pool)
     }
 }

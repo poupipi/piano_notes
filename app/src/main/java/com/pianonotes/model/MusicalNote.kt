@@ -2,47 +2,177 @@ package com.pianonotes.model
 
 import kotlin.math.abs
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
+enum class Clef(val labelFr: String) {
+    TREBLE("Clé de sol"),
+    BASS("Clé de fa")
+}
+
+enum class Accidental(val symbol: String, val spokenFr: String) {
+    NATURAL("", ""),
+    SHARP("♯", "dièse"),
+    FLAT("♭", "bémol")
+}
+
+enum class DifficultyLevel(
+    val levelNumber: Int,
+    val shortTitleFr: String,
+    val titleFr: String,
+    val subtitleFr: String,
+    val emoji: String
+) {
+    LEVEL_1_TREBLE_NATURAL(
+        levelNumber = 1,
+        shortTitleFr = "Niv. 1",
+        titleFr = "Niveau 1 • Clé de sol",
+        subtitleFr = "Do4 à Do5 (touches blanches)",
+        emoji = "❄️"
+    ),
+    LEVEL_2_TWO_OCTAVES_NATURAL(
+        levelNumber = 2,
+        shortTitleFr = "Niv. 2",
+        titleFr = "Niveau 2 • 2 octaves",
+        subtitleFr = "Do3–Do4 (clé de fa) + Do4–Do5 (clé de sol)",
+        emoji = "🔔"
+    ),
+    LEVEL_3_TREBLE_ACCIDENTALS(
+        levelNumber = 3,
+        shortTitleFr = "Niv. 3",
+        titleFr = "Niveau 3 • Touches noires",
+        subtitleFr = "Do4 à Do5 avec dièses ♯ et bémols ♭",
+        emoji = "🎁"
+    ),
+    LEVEL_4_TWO_OCTAVES_ACCIDENTALS(
+        levelNumber = 4,
+        shortTitleFr = "Niv. 4",
+        titleFr = "Niveau 4 • Grand défi Noël",
+        subtitleFr = "2 octaves (Fa + Sol) avec ♯ et ♭",
+        emoji = "🌟"
+    );
+
+    companion object {
+        fun fromNumber(number: Int): DifficultyLevel =
+            entries.firstOrNull { it.levelNumber == number } ?: LEVEL_1_TREBLE_NATURAL
+    }
+}
+
 /**
- * The 8 natural notes in treble clef from Middle C (Do4) to C5 (Do5).
+ * A single playable musical prompt on either Treble or Bass clef, including optional
+ * sharp or flat accidental spelling.
  *
- * [staffStep] is measured in half-spaces relative to the bottom staff line (Mi4 = 0):
- * -2 = Do4 (first ledger line below staff)
- * -1 = Ré4 (space below 1st line)
- *  0 = Mi4 (1st line)
- *  1 = Fa4 (1st space)
- *  2 = Sol4 (2nd line)
- *  3 = La4 (2nd space)
- *  4 = Si4 (3rd line)
- *  5 = Do5 (3rd space)
+ * [staffStep] is measured in half-spaces relative to the bottom staff line (= 0):
+ * - Treble clef: Mi4 = 0, Fa4 = 1, Sol4 = 2, La4 = 3, Si4 = 4, Do5 = 5, Do4 = -2 (ledger below)
+ * - Bass clef:   Sol2 = 0, ..., Do3 = 3, Ré3 = 4, Mi3 = 5, Fa3 = 6, Sol3 = 7, La3 = 8, Si3 = 9, Do4 = 10 (ledger above)
  */
-enum class TargetNote(
-    val frenchName: String,
-    val displayWithOctave: String,
+data class StaffNote(
+    val id: String,
+    val baseFrenchName: String,
+    val octave: Int,
+    val clef: Clef,
+    val accidental: Accidental,
     val midiNumber: Int,
-    val frequencyHz: Float,
     val staffStep: Int
 ) {
-    DO_4("Do", "Do (grave)", 60, 261.6256f, -2),
-    RE_4("Ré", "Ré", 62, 293.6648f, -1),
-    MI_4("Mi", "Mi", 64, 329.6276f, 0),
-    FA_4("Fa", "Fa", 65, 349.2282f, 1),
-    SOL_4("Sol", "Sol", 67, 391.9954f, 2),
-    LA_4("La", "La", 69, 440.0000f, 3),
-    SI_4("Si", "Si", 71, 493.8833f, 4),
-    DO_5("Do", "Do (aigu)", 72, 523.2511f, 5);
+    val frequencyHz: Float
+        get() = (440.0 * 2.0.pow((midiNumber - 69) / 12.0)).toFloat()
 
-    /** Standard music engraving rule: notes on or above the middle line (Si4) have downward stems. */
+    /** Display name like "Do", "Fa♯", "Si♭". */
+    val shortFrenchName: String
+        get() = "$baseFrenchName${accidental.symbol}"
+
+    /** Friendly French name with octave hint when helpful, e.g. "Do♯ (aigu)" or "Mi♭3". */
+    val displayFrenchName: String
+        get() = "$shortFrenchName$octave"
+
+    /** Standard music engraving rule: notes on or above the 3rd (middle) line have downward stems. */
     val stemUp: Boolean
         get() = staffStep < 4
 
-    /** True when the note requires a ledger line below the staff (Middle C). */
-    val needsLedgerLine: Boolean
-        get() = staffStep == -2
+    /** Ledger line below bottom line (Do4 in treble clef). */
+    val needsBottomLedgerLine: Boolean
+        get() = staffStep <= -2
 
-    companion object {
-        fun fromMidi(midi: Int): TargetNote? = entries.firstOrNull { it.midiNumber == midi }
+    /** Ledger line above top line (Do4 in bass clef). */
+    val needsTopLedgerLine: Boolean
+        get() = staffStep >= 10
+}
+
+object NoteCatalog {
+
+    // --- Treble Clef (C4..C5) Natural Notes ---
+    val trebleNaturalNotes: List<StaffNote> = listOf(
+        StaffNote("T_DO4", "Do", 4, Clef.TREBLE, Accidental.NATURAL, 60, -2),
+        StaffNote("T_RE4", "Ré", 4, Clef.TREBLE, Accidental.NATURAL, 62, -1),
+        StaffNote("T_MI4", "Mi", 4, Clef.TREBLE, Accidental.NATURAL, 64, 0),
+        StaffNote("T_FA4", "Fa", 4, Clef.TREBLE, Accidental.NATURAL, 65, 1),
+        StaffNote("T_SOL4", "Sol", 4, Clef.TREBLE, Accidental.NATURAL, 67, 2),
+        StaffNote("T_LA4", "La", 4, Clef.TREBLE, Accidental.NATURAL, 69, 3),
+        StaffNote("T_SI4", "Si", 4, Clef.TREBLE, Accidental.NATURAL, 71, 4),
+        StaffNote("T_DO5", "Do", 5, Clef.TREBLE, Accidental.NATURAL, 72, 5)
+    )
+
+    // --- Treble Clef (C4..C5) Black Keys (both # and b spellings mixed) ---
+    val trebleBlackKeyNotes: List<StaffNote> = listOf(
+        StaffNote("T_DO4_SHARP", "Do", 4, Clef.TREBLE, Accidental.SHARP, 61, -2),
+        StaffNote("T_RE4_FLAT", "Ré", 4, Clef.TREBLE, Accidental.FLAT, 61, -1),
+        StaffNote("T_RE4_SHARP", "Ré", 4, Clef.TREBLE, Accidental.SHARP, 63, -1),
+        StaffNote("T_MI4_FLAT", "Mi", 4, Clef.TREBLE, Accidental.FLAT, 63, 0),
+        StaffNote("T_FA4_SHARP", "Fa", 4, Clef.TREBLE, Accidental.SHARP, 66, 1),
+        StaffNote("T_SOL4_FLAT", "Sol", 4, Clef.TREBLE, Accidental.FLAT, 66, 2),
+        StaffNote("T_SOL4_SHARP", "Sol", 4, Clef.TREBLE, Accidental.SHARP, 68, 2),
+        StaffNote("T_LA4_FLAT", "La", 4, Clef.TREBLE, Accidental.FLAT, 68, 3),
+        StaffNote("T_LA4_SHARP", "La", 4, Clef.TREBLE, Accidental.SHARP, 70, 3),
+        StaffNote("T_SI4_FLAT", "Si", 4, Clef.TREBLE, Accidental.FLAT, 70, 4)
+    )
+
+    // --- Bass Clef (C3..C4) Natural Notes ---
+    val bassNaturalNotes: List<StaffNote> = listOf(
+        StaffNote("B_DO3", "Do", 3, Clef.BASS, Accidental.NATURAL, 48, 3),
+        StaffNote("B_RE3", "Ré", 3, Clef.BASS, Accidental.NATURAL, 50, 4),
+        StaffNote("B_MI3", "Mi", 3, Clef.BASS, Accidental.NATURAL, 52, 5),
+        StaffNote("B_FA3", "Fa", 3, Clef.BASS, Accidental.NATURAL, 53, 6),
+        StaffNote("B_SOL3", "Sol", 3, Clef.BASS, Accidental.NATURAL, 55, 7),
+        StaffNote("B_LA3", "La", 3, Clef.BASS, Accidental.NATURAL, 57, 8),
+        StaffNote("B_SI3", "Si", 3, Clef.BASS, Accidental.NATURAL, 59, 9),
+        StaffNote("B_DO4", "Do", 4, Clef.BASS, Accidental.NATURAL, 60, 10)
+    )
+
+    // --- Bass Clef (C3..C4) Black Keys (both # and b spellings mixed) ---
+    val bassBlackKeyNotes: List<StaffNote> = listOf(
+        StaffNote("B_DO3_SHARP", "Do", 3, Clef.BASS, Accidental.SHARP, 49, 3),
+        StaffNote("B_RE3_FLAT", "Ré", 3, Clef.BASS, Accidental.FLAT, 49, 4),
+        StaffNote("B_RE3_SHARP", "Ré", 3, Clef.BASS, Accidental.SHARP, 51, 4),
+        StaffNote("B_MI3_FLAT", "Mi", 3, Clef.BASS, Accidental.FLAT, 51, 5),
+        StaffNote("B_FA3_SHARP", "Fa", 3, Clef.BASS, Accidental.SHARP, 54, 6),
+        StaffNote("B_SOL3_FLAT", "Sol", 3, Clef.BASS, Accidental.FLAT, 54, 7),
+        StaffNote("B_SOL3_SHARP", "Sol", 3, Clef.BASS, Accidental.SHARP, 56, 7),
+        StaffNote("B_LA3_FLAT", "La", 3, Clef.BASS, Accidental.FLAT, 56, 8),
+        StaffNote("B_LA3_SHARP", "La", 3, Clef.BASS, Accidental.SHARP, 58, 8),
+        StaffNote("B_SI3_FLAT", "Si", 3, Clef.BASS, Accidental.FLAT, 58, 9)
+    )
+
+    fun notesForLevel(level: DifficultyLevel): List<StaffNote> = when (level) {
+        DifficultyLevel.LEVEL_1_TREBLE_NATURAL -> trebleNaturalNotes
+        DifficultyLevel.LEVEL_2_TWO_OCTAVES_NATURAL -> bassNaturalNotes + trebleNaturalNotes
+        DifficultyLevel.LEVEL_3_TREBLE_ACCIDENTALS -> trebleNaturalNotes + trebleBlackKeyNotes
+        DifficultyLevel.LEVEL_4_TWO_OCTAVES_ACCIDENTALS ->
+            bassNaturalNotes + bassBlackKeyNotes + trebleNaturalNotes + trebleBlackKeyNotes
+    }
+
+    /**
+     * Maps any played MIDI note in C3..C5 to a clean [StaffNote] for live calibration display.
+     * Uses Bass Clef for C3..B3 (48..59) and Treble Clef for C4..C5 (60..72).
+     */
+    fun calibrationNoteForMidi(midiNumber: Int): StaffNote? {
+        if (midiNumber in 60..72) {
+            return (trebleNaturalNotes + trebleBlackKeyNotes).firstOrNull { it.midiNumber == midiNumber }
+        }
+        if (midiNumber in 48..59) {
+            return (bassNaturalNotes + bassBlackKeyNotes).firstOrNull { it.midiNumber == midiNumber }
+        }
+        return null
     }
 }
 
@@ -61,13 +191,13 @@ data class DetectedNote(
     val fullFrenchLabel: String
         get() = "$frenchName$octave"
 
-    val matchingTarget: TargetNote?
-        get() = TargetNote.fromMidi(midiNumber)
+    val calibrationStaffNote: StaffNote?
+        get() = NoteCatalog.calibrationNoteForMidi(midiNumber)
 
     companion object {
         private val FRENCH_CHROMATIC_NAMES = arrayOf(
-            "Do", "Do#", "Ré", "Ré#", "Mi", "Fa",
-            "Fa#", "Sol", "Sol#", "La", "La#", "Si"
+            "Do", "Do♯", "Ré", "Ré♯", "Mi", "Fa",
+            "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"
         )
 
         private const val LN2 = 0.6931471805599453

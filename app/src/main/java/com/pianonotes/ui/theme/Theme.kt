@@ -9,59 +9,66 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val IndigoPrimary = Color(0xFF4F46E5)
-val IndigoLight = Color(0xFFE0E7FF)
-val SkyBackground = Color(0xFFF5F8FF)
+// Festive Christmas Palette
+val ChristmasRed = Color(0xFFC41E3A)
+val ChristmasRedSoft = Color(0xFFFFE4E8)
+val PineGreen = Color(0xFF146B3A)
+val PineGreenLight = Color(0xFF1E8E4E)
+val PineGreenSoft = Color(0xFFD9F7E5)
+val FestiveGold = Color(0xFFF59E0B)
+val FestiveGoldBright = Color(0xFFFFD54F)
+val FestiveGoldSoft = Color(0xFFFFF4D1)
+val SnowyBackground = Color(0xFFF4F8FF)
+val WinterNight = Color(0xFF14213D)
 val CardSurface = Color(0xFFFFFFFF)
 val SlateDark = Color(0xFF1E293B)
-val SlateMuted = Color(0xFF64748B)
-val EmeraldSuccess = Color(0xFF10B981)
-val EmeraldSoft = Color(0xFFD1FAE5)
-val AmberHint = Color(0xFFEA580C)
-val AmberSoft = Color(0xFFFFEDD5)
-val GoldStar = Color(0xFFF59E0B)
-val GoldSoft = Color(0xFFFEF3C7)
+val SlateMuted = Color(0xFF5B6B82)
+val WarmAmber = Color(0xFFD97706)
+val WarmAmberSoft = Color(0xFFFFEDD5)
 
-private val PianoLightColors = lightColorScheme(
-    primary = IndigoPrimary,
+private val ChristmasColorScheme = lightColorScheme(
+    primary = ChristmasRed,
     onPrimary = Color.White,
-    primaryContainer = IndigoLight,
+    primaryContainer = ChristmasRedSoft,
     onPrimaryContainer = SlateDark,
-    secondary = EmeraldSuccess,
+    secondary = PineGreen,
     onSecondary = Color.White,
-    tertiary = GoldStar,
-    background = SkyBackground,
+    secondaryContainer = PineGreenSoft,
+    onSecondaryContainer = PineGreen,
+    tertiary = FestiveGold,
+    onTertiary = WinterNight,
+    background = SnowyBackground,
     onBackground = SlateDark,
     surface = CardSurface,
     onSurface = SlateDark,
-    surfaceVariant = Color(0xFFEEF2FF),
+    surfaceVariant = Color(0xFFEAF1FB),
     onSurfaceVariant = SlateMuted
 )
 
 private val PianoTypography = Typography(
     headlineLarge = TextStyle(
-        fontSize = 30.sp,
+        fontSize = 28.sp,
         fontWeight = FontWeight.ExtraBold,
-        letterSpacing = (-0.5).sp
+        letterSpacing = (-0.4).sp
     ),
     headlineMedium = TextStyle(
-        fontSize = 24.sp,
+        fontSize = 22.sp,
         fontWeight = FontWeight.Bold
     ),
     titleLarge = TextStyle(
-        fontSize = 20.sp,
+        fontSize = 19.sp,
         fontWeight = FontWeight.Bold
     ),
     titleMedium = TextStyle(
-        fontSize = 16.sp,
+        fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold
     ),
     bodyLarge = TextStyle(
-        fontSize = 16.sp,
+        fontSize = 15.sp,
         fontWeight = FontWeight.Normal
     ),
     bodyMedium = TextStyle(
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         fontWeight = FontWeight.Normal
     )
 )
@@ -69,7 +76,7 @@ private val PianoTypography = Typography(
 @Composable
 fun PianoNotesTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = PianoLightColors,
+        colorScheme = ChristmasColorScheme,
         typography = PianoTypography,
         content = content
     )

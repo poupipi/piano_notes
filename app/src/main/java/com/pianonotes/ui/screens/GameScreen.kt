@@ -19,7 +19,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,21 +45,24 @@ import androidx.compose.ui.unit.sp
 import com.pianonotes.game.GameUiState
 import com.pianonotes.game.HintDirection
 import com.pianonotes.game.PlayFeedback
+import com.pianonotes.model.Accidental
+import com.pianonotes.model.Clef
 import com.pianonotes.model.GameMode
 import com.pianonotes.ui.components.MusicStaff
+import com.pianonotes.ui.components.SnowfallOverlay
 import com.pianonotes.ui.components.StaffNoteHighlight
-import com.pianonotes.ui.theme.AmberHint
-import com.pianonotes.ui.theme.AmberSoft
 import com.pianonotes.ui.theme.CardSurface
-import com.pianonotes.ui.theme.EmeraldSoft
-import com.pianonotes.ui.theme.EmeraldSuccess
-import com.pianonotes.ui.theme.GoldSoft
-import com.pianonotes.ui.theme.GoldStar
-import com.pianonotes.ui.theme.IndigoLight
-import com.pianonotes.ui.theme.IndigoPrimary
-import com.pianonotes.ui.theme.SkyBackground
+import com.pianonotes.ui.theme.ChristmasRed
+import com.pianonotes.ui.theme.ChristmasRedSoft
+import com.pianonotes.ui.theme.FestiveGold
+import com.pianonotes.ui.theme.FestiveGoldSoft
+import com.pianonotes.ui.theme.PineGreen
+import com.pianonotes.ui.theme.PineGreenSoft
 import com.pianonotes.ui.theme.SlateDark
 import com.pianonotes.ui.theme.SlateMuted
+import com.pianonotes.ui.theme.SnowyBackground
+import com.pianonotes.ui.theme.WarmAmber
+import com.pianonotes.ui.theme.WarmAmberSoft
 import java.util.Locale
 
 @Composable
@@ -83,186 +85,249 @@ fun GameScreen(
         else -> StaffNoteHighlight.NORMAL
     }
 
-    Scaffold(containerColor = SkyBackground) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Top bar: back button + mode title + finish action (for free practice)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+    Scaffold(containerColor = SnowyBackground) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            SnowfallOverlay(flakeColor = Color(0xFF93C5FD), flakeCount = 18)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Retour",
-                        tint = SlateDark
-                    )
-                }
-                Text(
-                    text = state.mode.titleFr,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = SlateDark,
-                    modifier = Modifier.weight(1f)
-                )
-                if (state.mode == GameMode.FREE_PRACTICE) {
-                    TextButton(onClick = onFinishPractice) {
-                        Icon(
-                            imageVector = Icons.Rounded.Flag,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Bilan")
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // HUD row: Score, Streak, Progress/Timer
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                HudPill(
-                    label = "Points",
-                    value = "${state.score}",
-                    containerColor = IndigoLight,
-                    valueColor = IndigoPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                HudPill(
-                    label = "Série",
-                    value = if (state.streak > 0) "${state.streak} 🔥" else "0",
-                    containerColor = if (state.streak >= 3) GoldSoft else CardSurface,
-                    valueColor = if (state.streak >= 3) AmberHint else SlateDark,
-                    modifier = Modifier.weight(1f)
-                )
-                val thirdLabel = when (state.mode) {
-                    GameMode.TIMED_60S -> "Temps"
-                    GameMode.SPRINT_15_NOTES -> "Notes"
-                    GameMode.FREE_PRACTICE -> "Réussies"
-                }
-                val thirdValue = when (state.mode) {
-                    GameMode.TIMED_60S -> "${state.remainingSeconds ?: 0} s"
-                    GameMode.SPRINT_15_NOTES -> "${state.correctCount}/${state.mode.targetNoteCount}"
-                    GameMode.FREE_PRACTICE -> "${state.correctCount}"
-                }
-                HudPill(
-                    label = thirdLabel,
-                    value = thirdValue,
-                    containerColor = CardSurface,
-                    valueColor = SlateDark,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Musical Staff Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = CardSurface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                // Top bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Joue cette note au piano",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = SlateMuted
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    MusicStaff(
-                        note = state.targetNote,
-                        highlight = staffHighlight,
-                        height = 230.dp
-                    )
-
-                    if (state.showHintName) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Surface(
-                            color = IndigoLight,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                text = "Indice : ${state.targetNote.displayWithOctave}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = IndigoPrimary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Retour",
+                            tint = SlateDark
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${state.difficulty.emoji} ${state.mode.titleFr}",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = SlateDark
+                        )
+                        Text(
+                            text = state.difficulty.titleFr,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SlateMuted
+                        )
+                    }
+                    if (state.mode == GameMode.FREE_PRACTICE) {
+                        TextButton(onClick = onFinishPractice) {
+                            Icon(
+                                imageVector = Icons.Rounded.Flag,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
                             )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Bilan")
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-            // Feedback Banner
-            FeedbackBanner(feedback = state.feedback, audioError = state.audioError)
+                // HUD Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HudPill(
+                        label = "Points",
+                        value = "${state.score}",
+                        containerColor = ChristmasRedSoft,
+                        valueColor = ChristmasRed,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HudPill(
+                        label = "Série",
+                        value = if (state.streak > 0) "${state.streak} 🔥" else "0",
+                        containerColor = if (state.streak >= 3) FestiveGoldSoft else CardSurface,
+                        valueColor = if (state.streak >= 3) Color(0xFFB45309) else SlateDark,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val thirdLabel = when (state.mode) {
+                        GameMode.TIMED_60S -> "Temps"
+                        GameMode.SPRINT_15_NOTES -> "Notes"
+                        GameMode.FREE_PRACTICE -> "Étoiles"
+                    }
+                    val thirdValue = when (state.mode) {
+                        GameMode.TIMED_60S -> "${state.remainingSeconds ?: 0} s"
+                        GameMode.SPRINT_15_NOTES -> "${state.correctCount}/${state.mode.targetNoteCount}"
+                        GameMode.FREE_PRACTICE -> "⭐ ${state.sessionChristmasStars}"
+                    }
+                    HudPill(
+                        label = thirdLabel,
+                        value = thirdValue,
+                        containerColor = PineGreenSoft,
+                        valueColor = PineGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-            Spacer(modifier = Modifier.weight(1f))
+                // Instant celebration banner when a new Christmas tree ornament unlocks mid-game!
+                val unlocked = state.latestUnlockedOrnament
+                if (unlocked != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = FestiveGoldSoft,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "🎁 Nouvelle décoration débloquée : ${unlocked.emoji} ${unlocked.titleFr} !",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF92400E),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
 
-            // Optional Hint Button in Free Practice mode
-            if (state.mode == GameMode.FREE_PRACTICE && !state.showHintName) {
-                FilledTonalButton(
-                    onClick = onRequestHint,
-                    shape = RoundedCornerShape(14.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Musical Staff Card
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = CardSurface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // Clef badge + accidental hint pill
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val isTreble = state.targetNote.clef == Clef.TREBLE
+                            Surface(
+                                color = if (isTreble) ChristmasRedSoft else Color(0xFFDBEAFE),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = if (isTreble) "🎄 Clé de sol (main droite)" else "❄️ Clé de fa (main gauche)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isTreble) ChristmasRed else Color(0xFF1D4ED8),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            if (state.targetNote.accidental != Accidental.NATURAL) {
+                                Surface(
+                                    color = FestiveGoldSoft,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.targetNote.accidental == Accidental.SHARP) "Touche noire ♯" else "Touche noire ♭",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF92400E),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        MusicStaff(
+                            note = state.targetNote,
+                            highlight = staffHighlight,
+                            height = 228.dp
+                        )
+
+                        if (state.showHintName) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Surface(
+                                color = PineGreenSoft,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                val extra = when (state.targetNote.accidental) {
+                                    Accidental.SHARP -> " (touche noire juste à droite)"
+                                    Accidental.FLAT -> " (touche noire juste à gauche)"
+                                    Accidental.NATURAL -> ""
+                                }
+                                Text(
+                                    text = "Indice : ${state.targetNote.displayFrenchName}$extra",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PineGreen,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Feedback Banner
+                FeedbackBanner(feedback = state.feedback, audioError = state.audioError)
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Optional Hint Button in Free Practice mode
+                if (state.mode == GameMode.FREE_PRACTICE && !state.showHintName) {
+                    FilledTonalButton(
+                        onClick = onRequestHint,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lightbulb,
+                            contentDescription = null,
+                            tint = FestiveGold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Afficher un indice")
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                // Live Microphone Listener Indicator
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CardSurface)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Lightbulb,
+                        imageVector = Icons.Rounded.Mic,
                         contentDescription = null,
-                        tint = GoldStar
+                        tint = if (state.micLevel > 0.1f) PineGreen else SlateMuted,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Afficher un indice")
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Micro actif",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SlateMuted
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    LinearProgressIndicator(
+                        progress = { state.micLevel.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = PineGreen,
+                        trackColor = Color(0xFFE2E8F0)
+                    )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Live Microphone Listener Indicator
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(CardSurface)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = null,
-                    tint = if (state.micLevel > 0.1f) EmeraldSuccess else SlateMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Micro actif",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SlateMuted
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                LinearProgressIndicator(
-                    progress = { state.micLevel.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = EmeraldSuccess,
-                    trackColor = Color(0xFFE2E8F0)
-                )
             }
         }
     }
@@ -278,12 +343,12 @@ private fun HudPill(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = containerColor,
         shadowElevation = 2.dp
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -293,7 +358,7 @@ private fun HudPill(
             )
             Text(
                 text = value,
-                fontSize = 20.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = valueColor
             )
@@ -305,13 +370,13 @@ private fun HudPill(
 private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
     if (audioError != null) {
         Surface(
-            color = AmberSoft,
+            color = WarmAmberSoft,
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
                 text = audioError,
-                color = AmberHint,
+                color = WarmAmber,
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(14.dp)
@@ -326,11 +391,11 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(72.dp),
+                        .height(68.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "J'écoute ton piano…",
+                        text = "🎅 Les lutins écoutent ton piano…",
                         style = MaterialTheme.typography.bodyLarge,
                         color = SlateMuted
                     )
@@ -344,33 +409,34 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
                     if (current.multiplier > 1f) {
                         append(" (x${if (current.multiplier == current.multiplier.toInt().toFloat()) current.multiplier.toInt() else current.multiplier})")
                     }
+                    append(" • +${current.christmasStarsEarned} ⭐")
                 }
                 Surface(
-                    color = EmeraldSoft,
+                    color = PineGreenSoft,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = EmeraldSuccess,
+                            tint = PineGreen,
                             modifier = Modifier.size(28.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Bravo ! ${current.noteName}  •  $bonusText",
+                                text = "${current.praiseFr} ${current.noteName}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF065F46)
                             )
                             Text(
-                                text = "Temps : $reactionSec" + if (current.speedBonus >= 75) " ⚡ Ultra rapide !" else "",
+                                text = "$bonusText • $reactionSec" + if (current.speedBonus >= 75) " ⚡" else "",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF047857)
                             )
@@ -381,30 +447,25 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
 
             is PlayFeedback.Wrong -> {
                 val hintText = when (current.hintDirection) {
-                    HintDirection.HIGHER -> "essaie un peu plus haut ↑ (vers la droite)"
-                    HintDirection.LOWER -> "essaie un peu plus bas ↓ (vers la gauche)"
+                    HintDirection.HIGHER -> "essaie un peu plus haut ↑ (à droite)"
+                    HintDirection.LOWER -> "essaie un peu plus bas ↓ (à gauche)"
                 }
                 Surface(
-                    color = AmberSoft,
+                    color = WarmAmberSoft,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalFireDepartment,
-                            contentDescription = null,
-                            tint = AmberHint,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        Text(text = "🦌", fontSize = 22.sp)
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "Tu as joué ${current.playedLabel} — $hintText",
                             style = MaterialTheme.typography.titleMedium,
-                            color = AmberHint
+                            color = WarmAmber
                         )
                     }
                 }

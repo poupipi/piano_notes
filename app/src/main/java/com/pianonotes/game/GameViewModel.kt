@@ -8,11 +8,15 @@ import com.pianonotes.audio.MicrophoneEngine
 import com.pianonotes.audio.NoteStabilizer
 import com.pianonotes.data.PreferencesStore
 import com.pianonotes.data.UserSettings
+import com.pianonotes.model.ChristmasOrnament
+import com.pianonotes.model.ChristmasRewards
 import com.pianonotes.model.DetectedNote
+import com.pianonotes.model.DifficultyLevel
 import com.pianonotes.model.GameMode
+import com.pianonotes.model.NoteCatalog
 import com.pianonotes.model.ScoreCalculator
 import com.pianonotes.model.SessionSummary
-import com.pianonotes.model.TargetNote
+import com.pianonotes.model.StaffNote
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,6 +34,7 @@ sealed interface AppScreen {
     data object Game : AppScreen
     data class Result(val summary: SessionSummary) : AppScreen
     data object Calibration : AppScreen
+    data object Tree : AppScreen
 }
 
 sealed interface PlayFeedback {
@@ -39,7 +44,9 @@ sealed interface PlayFeedback {
         val pointsEarned: Int,
         val speedBonus: Int,
         val multiplier: Float,
-        val reactionTimeMs: Long
+        val reactionTimeMs: Long,
+        val christmasStarsEarned: Int,
+        val praiseFr: String
     ) : PlayFeedback
 
     data class Wrong(
@@ -55,12 +62,15 @@ enum class HintDirection {
 
 data class GameUiState(
     val mode: GameMode = GameMode.FREE_PRACTICE,
-    val targetNote: TargetNote = TargetNote.DO_4,
+    val difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_TREBLE_NATURAL,
+    val targetNote: StaffNote = NoteCatalog.trebleNaturalNotes.first(),
     val score: Int = 0,
     val streak: Int = 0,
     val bestStreak: Int = 0,
     val correctCount: Int = 0,
     val wrongAttempts: Int = 0,
+    val sessionChristmasStars: Int = 0,
+    val latestUnlockedOrnament: ChristmasOrnament? = null,
     val lastReactionMs: Long? = null,
     val remainingSeconds: Int? = null,
     val elapsedMs: Long = 0L,
@@ -75,7 +85,7 @@ data class CalibrationUiState(
     val micLevel: Float = 0f,
     val currentRms: Float = 0f,
     val detectedNote: DetectedNote? = null,
-    val isInTargetRange: Boolean = false,
+    val isInPlayableRange: Boolean = false,
     val audioError: String? = null
 )
 
@@ -109,6 +119,15 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private var noteShownAtMs: Long = 0L
     private var hadWrongAttemptOnCurrentNote: Boolean = false
     private val reactionTimesMs = mutableListOf<Long>()
+    private val sessionUnlockedOrnaments = mutableListOf<ChristmasOrnament>()
+
+    private val christmasPraises = listOf(
+        "Ho Ho Ho ! Bravo !",
+        "Magie de Noël ! ✨",
+        "Super lutin ! 🎄",
+        "Joli tintement ! 🔔",
+        "Étoile brillante ! ⭐"
+    )
 
     init {
         viewModelScope.launch {
@@ -118,11 +137,18 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun startGame(mode: GameMode) {
+    fun selectDifficulty(difficulty: DifficultyLevel) {
+        viewModelScope.launch {
+            preferencesStore.setSelectedDifficulty(difficulty)
+        }
+    }
+
+    fun startGame(mode: GameMode, difficulty: DifficultyLevel = _settings.value.selectedDifficulty) {
         stopAudioAndTimers()
-        noteGenerator.reset()
+        noteGenerator.reset(difficulty)
         stabilizer.reset()
         reactionTimesMs.clear()
+        sessionUnlockedOrnaments.clear()
         hadWrongAttemptOnCurrentNote = false
 
         val firstNote = noteGenerator.nextNote()
@@ -132,6 +158,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
         _gameState.value = GameUiState(
             mode = mode,
+            difficulty = difficulty,
             targetNote = firstNote,
             remainingSeconds = mode.durationSeconds,
             feedback = PlayFeedback.Idle
@@ -147,6 +174,11 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         _calibrationState.value = CalibrationUiState()
         _screen.value = AppScreen.Calibration
         startCalibrationAudio()
+    }
+
+    fun openChristmasTree() {
+        stopAudioAndTimers()
+        _screen.value = AppScreen.Tree
     }
 
     fun returnHome() {
@@ -217,7 +249,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             val award = ScoreCalculator.calculateAward(
                 reactionTimeMs = reactionMs,
                 currentStreak = state.streak,
-                hadWrongAttemptOnCurrentNote = hadWrongAttemptOnCurrentNote
+                hadWrongAttemptOnCurrentNote = hadWrongAttemptOnCurrentNote,
+                difficulty = state.difficulty
             )
 
             val newCorrectCount = state.correctCount + 1
@@ -228,20 +261,38 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 _hapticEvents.tryEmit(true)
             }
 
+            val praise = christmasPraises[newCorrectCount % christmasPraises.size]
+
+            // Immediately persist earned Christmas stars so progress is never lost
+            viewModelScope.launch {
+                val (prevStars, newStars) = preferencesStore.addChristmasStars(
+                    starsDelta = award.christmasStarsEarned,
+                    notesDelta = 1
+                )
+                val unlocked = ChristmasRewards.newlyUnlockedOrnaments(prevStars, newStars)
+                if (unlocked.isNotEmpty()) {
+                    sessionUnlockedOrnaments.addAll(unlocked)
+                    _gameState.update { it.copy(latestUnlockedOrnament = unlocked.last()) }
+                }
+            }
+
             _gameState.update {
                 it.copy(
                     score = it.score + award.totalPoints,
                     streak = award.newStreak,
                     bestStreak = newBestStreak,
                     correctCount = newCorrectCount,
+                    sessionChristmasStars = it.sessionChristmasStars + award.christmasStarsEarned,
                     lastReactionMs = reactionMs,
                     isTransitioning = true,
                     feedback = PlayFeedback.Correct(
-                        noteName = target.displayWithOctave,
+                        noteName = target.displayFrenchName,
                         pointsEarned = award.totalPoints,
                         speedBonus = award.speedBonus,
                         multiplier = award.multiplier,
-                        reactionTimeMs = reactionMs
+                        reactionTimeMs = reactionMs,
+                        christmasStarsEarned = award.christmasStarsEarned,
+                        praiseFr = praise
                     )
                 )
             }
@@ -280,7 +331,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     streak = 0,
                     wrongAttempts = it.wrongAttempts + 1,
                     feedback = PlayFeedback.Wrong(
-                        playedLabel = detected.frenchName,
+                        playedLabel = detected.fullFrenchLabel,
                         hintDirection = direction
                     )
                 )
@@ -331,14 +382,28 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             averageReactionMs = avgReaction
         )
 
+        val bonusStars = ChristmasRewards.sessionBonusStars(
+            mode = state.mode,
+            difficulty = state.difficulty,
+            roundStars = stars,
+            correctCount = state.correctCount
+        )
+
         viewModelScope.launch {
+            if (bonusStars > 0) {
+                val (prevStars, newStars) = preferencesStore.addChristmasStars(starsDelta = bonusStars)
+                val bonusUnlocked = ChristmasRewards.newlyUnlockedOrnaments(prevStars, newStars)
+                sessionUnlockedOrnaments.addAll(bonusUnlocked)
+            }
+
             val isNewRecord = if (state.score > 0) {
-                preferencesStore.updateBestScoreIfHigher(state.mode, state.score)
+                preferencesStore.updateBestScoreIfHigher(state.mode, state.difficulty, state.score)
             } else {
                 false
             }
             val summary = SessionSummary(
                 mode = state.mode,
+                difficulty = state.difficulty,
                 totalScore = state.score,
                 correctCount = state.correctCount,
                 wrongAttempts = state.wrongAttempts,
@@ -346,7 +411,9 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 averageReactionMs = avgReaction,
                 elapsedMs = elapsed,
                 stars = stars,
-                isNewRecord = isNewRecord
+                isNewRecord = isNewRecord,
+                christmasStarsEarned = state.sessionChristmasStars + bonusStars,
+                newlyUnlockedOrnaments = sessionUnlockedOrnaments.distinctBy { it.id }
             )
             _screen.value = AppScreen.Result(summary)
         }
@@ -372,7 +439,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                             micLevel = normalized,
                             currentRms = frame.rms,
                             detectedNote = note,
-                            isInTargetRange = note?.matchingTarget != null,
+                            isInPlayableRange = note?.calibrationStaffNote != null,
                             audioError = null
                         )
                     }

@@ -32,11 +32,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pianonotes.game.AppScreen
 import com.pianonotes.game.PianoNotesViewModel
+import com.pianonotes.model.DifficultyLevel
 import com.pianonotes.model.GameMode
 import com.pianonotes.ui.screens.CalibrationScreen
 import com.pianonotes.ui.screens.GameScreen
 import com.pianonotes.ui.screens.HomeScreen
 import com.pianonotes.ui.screens.ResultScreen
+import com.pianonotes.ui.screens.TreeScreen
 import com.pianonotes.ui.theme.PianoNotesTheme
 
 class MainActivity : ComponentActivity() {
@@ -51,7 +53,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private sealed interface PendingMicAction {
-    data class StartMode(val mode: GameMode) : PendingMicAction
+    data class StartMode(val mode: GameMode, val difficulty: DifficultyLevel) : PendingMicAction
     data object OpenCalibration : PendingMicAction
 }
 
@@ -95,7 +97,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
         pendingAction = null
         if (granted && action != null) {
             when (action) {
-                is PendingMicAction.StartMode -> viewModel.startGame(action.mode)
+                is PendingMicAction.StartMode -> viewModel.startGame(action.mode, action.difficulty)
                 PendingMicAction.OpenCalibration -> viewModel.openCalibration()
             }
         } else if (!granted) {
@@ -110,7 +112,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
             when (action) {
-                is PendingMicAction.StartMode -> viewModel.startGame(action.mode)
+                is PendingMicAction.StartMode -> viewModel.startGame(action.mode, action.difficulty)
                 PendingMicAction.OpenCalibration -> viewModel.openCalibration()
             }
         } else {
@@ -126,7 +128,11 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
     when (val current = screen) {
         AppScreen.Home -> HomeScreen(
             settings = settings,
-            onSelectMode = { mode -> runWithMicPermission(PendingMicAction.StartMode(mode)) },
+            onSelectDifficulty = viewModel::selectDifficulty,
+            onSelectMode = { mode ->
+                runWithMicPermission(PendingMicAction.StartMode(mode, settings.selectedDifficulty))
+            },
+            onOpenChristmasTree = viewModel::openChristmasTree,
             onOpenCalibration = { runWithMicPermission(PendingMicAction.OpenCalibration) }
         )
 
@@ -139,7 +145,12 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
 
         is AppScreen.Result -> ResultScreen(
             summary = current.summary,
-            onPlayAgain = { runWithMicPermission(PendingMicAction.StartMode(current.summary.mode)) },
+            onPlayAgain = {
+                runWithMicPermission(
+                    PendingMicAction.StartMode(current.summary.mode, current.summary.difficulty)
+                )
+            },
+            onOpenChristmasTree = viewModel::openChristmasTree,
             onReturnHome = viewModel::returnHome
         )
 
@@ -150,6 +161,11 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             onSensitivityChange = viewModel::updateMicSensitivity,
             onToggleHaptics = viewModel::toggleHapticFeedback
         )
+
+        AppScreen.Tree -> TreeScreen(
+            settings = settings,
+            onBack = viewModel::returnHome
+        )
     }
 
     if (showPermissionDeniedDialog) {
@@ -158,7 +174,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             title = { Text("Accès au microphone requis") },
             text = {
                 Text(
-                    "Piano Notes a besoin du microphone pour entendre les notes jouées sur le piano. " +
+                    "Piano de Noël a besoin du microphone pour entendre les notes jouées sur le piano. " +
                         "Aucun audio n'est enregistré ni envoyé sur Internet."
                 )
             },

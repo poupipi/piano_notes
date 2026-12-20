@@ -38,11 +38,11 @@ import com.pianonotes.game.CalibrationUiState
 import com.pianonotes.ui.components.MusicStaff
 import com.pianonotes.ui.components.StaffNoteHighlight
 import com.pianonotes.ui.theme.CardSurface
-import com.pianonotes.ui.theme.EmeraldSuccess
-import com.pianonotes.ui.theme.IndigoPrimary
-import com.pianonotes.ui.theme.SkyBackground
+import com.pianonotes.ui.theme.ChristmasRed
+import com.pianonotes.ui.theme.PineGreen
 import com.pianonotes.ui.theme.SlateDark
 import com.pianonotes.ui.theme.SlateMuted
+import com.pianonotes.ui.theme.SnowyBackground
 import java.util.Locale
 
 @Composable
@@ -59,7 +59,7 @@ fun CalibrationScreen(
         onDispose { view.keepScreenOn = false }
     }
 
-    Scaffold(containerColor = SkyBackground) { innerPadding ->
+    Scaffold(containerColor = SnowyBackground) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -80,7 +80,7 @@ fun CalibrationScreen(
                     )
                 }
                 Text(
-                    text = "Test micro & réglages",
+                    text = "Test micro & réglages 🎄",
                     style = MaterialTheme.typography.titleLarge,
                     color = SlateDark
                 )
@@ -88,7 +88,7 @@ fun CalibrationScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Live detected note card + mini staff preview
+            // Live detected note card + mini staff preview (supports C3..C5 + black keys!)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
@@ -102,7 +102,7 @@ fun CalibrationScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Joue quelques notes du Do4 au Do5",
+                        text = "Joue quelques notes du Do3 au Do5 (blanches ou noires)",
                         style = MaterialTheme.typography.titleMedium,
                         color = SlateMuted
                     )
@@ -114,14 +114,15 @@ fun CalibrationScreen(
                         text = note?.fullFrenchLabel ?: "—",
                         fontSize = 44.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (state.isInTargetRange) EmeraldSuccess else IndigoPrimary
+                        color = if (state.isInPlayableRange) PineGreen else ChristmasRed
                     )
 
                     val detailText = if (note != null) {
                         val freqStr = String.format(Locale.FRANCE, "%.1f Hz", note.frequencyHz)
                         val centsSign = if (note.centsOffset >= 0) "+" else ""
                         val centsStr = "$centsSign${note.centsOffset.toInt()} cents"
-                        val rangeInfo = if (state.isInTargetRange) "✓ Dans la plage du jeu" else "Hors plage Do4–Do5"
+                        val staffInfo = note.calibrationStaffNote?.clef?.labelFr
+                        val rangeInfo = if (staffInfo != null) "✓ $staffInfo" else "Hors plage Do3–Do5"
                         "$freqStr ($centsStr) • $rangeInfo"
                     } else {
                         state.audioError ?: "En attente d'une note de piano…"
@@ -136,9 +137,9 @@ fun CalibrationScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     MusicStaff(
-                        note = note?.matchingTarget,
-                        highlight = if (state.isInTargetRange) StaffNoteHighlight.CORRECT else StaffNoteHighlight.NORMAL,
-                        height = 175.dp
+                        note = note?.calibrationStaffNote,
+                        highlight = if (state.isInPlayableRange) StaffNoteHighlight.CORRECT else StaffNoteHighlight.NORMAL,
+                        height = 185.dp
                     )
                 }
             }
@@ -169,7 +170,7 @@ fun CalibrationScreen(
                             .fillMaxWidth()
                             .height(12.dp)
                             .clip(RoundedCornerShape(6.dp)),
-                        color = if (state.currentRms >= settings.micSensitivityRms) EmeraldSuccess else IndigoPrimary,
+                        color = if (state.currentRms >= settings.micSensitivityRms) PineGreen else ChristmasRed,
                         trackColor = Color(0xFFE2E8F0)
                     )
 
