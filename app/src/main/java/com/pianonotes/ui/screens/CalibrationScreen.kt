@@ -182,21 +182,21 @@ fun CalibrationScreen(
                         color = SlateDark
                     )
                     Text(
-                        text = "Augmente légèrement si le bruit de la pièce déclenche des notes par erreur.",
+                        text = "Parle à côté : rien ne doit se déclencher. Puis joue une note au piano !",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SlateMuted
                     )
                     Slider(
-                        value = settings.micSensitivityRms,
+                        value = settings.micSensitivityRms.coerceIn(0.015f, 0.120f),
                         onValueChange = onSensitivityChange,
-                        valueRange = 0.006f..0.060f
+                        valueRange = 0.015f..0.120f
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Très sensible (calme)", style = MaterialTheme.typography.bodyMedium, color = SlateMuted)
-                        Text("Peu sensible (bruyant)", style = MaterialTheme.typography.bodyMedium, color = SlateMuted)
+                        Text("Sensible (calme)", style = MaterialTheme.typography.bodyMedium, color = SlateMuted)
+                        Text("Strict (bruyant)", style = MaterialTheme.typography.bodyMedium, color = SlateMuted)
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))

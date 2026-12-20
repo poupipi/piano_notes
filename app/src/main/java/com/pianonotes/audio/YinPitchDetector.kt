@@ -14,15 +14,15 @@ data class PitchFrame(
  */
 class YinPitchDetector(
     private val sampleRate: Int = 44100,
-    private val minFrequencyHz: Float = 110f,
-    private val maxFrequencyHz: Float = 1100f,
-    private val cmndfThreshold: Float = 0.15f
+    private val minFrequencyHz: Float = 115f,
+    private val maxFrequencyHz: Float = 1050f,
+    private val cmndfThreshold: Float = 0.12f
 ) {
     /**
      * Analyzes a mono PCM buffer normalized in [-1f, 1f].
      * Recommended buffer size: 2048 samples at 44.1 kHz (~46 ms).
      */
-    fun detect(samples: FloatArray, minRmsThreshold: Float = 0.015f): PitchFrame {
+    fun detect(samples: FloatArray, minRmsThreshold: Float = 0.040f): PitchFrame {
         if (samples.size < 512) {
             return PitchFrame(frequencyHz = null, confidence = 0f, rms = 0f)
         }

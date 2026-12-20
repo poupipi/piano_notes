@@ -244,10 +244,13 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     if (currentState.isTransitioning) return@collect
 
                     val now = SystemClock.elapsedRealtime()
+                    val validRange = validMidiRangeFor(currentState.difficulty)
                     val detected = stabilizer.processFrame(
                         frame = frame,
                         nowMs = now,
-                        rmsThreshold = _settings.value.micSensitivityRms
+                        rmsThreshold = _settings.value.micSensitivityRms,
+                        targetMidi = currentState.targetNote.midiNumber,
+                        validMidiRange = validRange
                     ) ?: return@collect
 
                     handleDetectedNoteInGame(detected, now)
@@ -437,6 +440,12 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun validMidiRangeFor(difficulty: DifficultyLevel): IntRange = when (difficulty) {
+        DifficultyLevel.LEVEL_1_F3_G4_NATURAL,
+        DifficultyLevel.LEVEL_2_F3_G4_ACCIDENTALS -> 50..70
+        DifficultyLevel.LEVEL_3_C3_C5_ACCIDENTALS -> 45..75
+    }
+
     private fun startCalibrationAudio() {
         audioJob = viewModelScope.launch {
             microphoneEngine.pitchFrames { _settings.value.micSensitivityRms }
@@ -446,8 +455,11 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
                 .collect { frame ->
-                    val normalized = (frame.rms / 0.15f).coerceIn(0f, 1f)
-                    val note = if (frame.frequencyHz != null && frame.confidence >= 0.78f) {
+                    val normalized = (frame.rms / 0.18f).coerceIn(0f, 1f)
+                    val note = if (frame.frequencyHz != null &&
+                        frame.confidence >= 0.88f &&
+                        frame.rms >= _settings.value.micSensitivityRms
+                    ) {
                         DetectedNote.fromFrequency(frame.frequencyHz, frame.confidence)
                     } else {
                         null

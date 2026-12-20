@@ -22,7 +22,7 @@ data class UserSettings(
     val bestTreeDecorations: Int = 0,
     val totalNotesPlayed: Int = 0,
     val bestScores: Map<String, Int> = emptyMap(),
-    val micSensitivityRms: Float = 0.018f,
+    val micSensitivityRms: Float = 0.042f,
     val hapticFeedbackEnabled: Boolean = true
 ) {
     fun bestScoreFor(mode: GameMode, difficulty: DifficultyLevel = selectedDifficulty): Int =
@@ -41,7 +41,7 @@ class PreferencesStore(private val context: Context) {
         val CURRENT_TREE_DECORATIONS = intPreferencesKey("current_tree_decorations")
         val BEST_TREE_DECORATIONS = intPreferencesKey("best_tree_decorations")
         val TOTAL_NOTES_PLAYED = intPreferencesKey("total_notes_played")
-        val MIC_RMS_THRESHOLD = floatPreferencesKey("mic_rms_threshold")
+        val MIC_RMS_THRESHOLD = floatPreferencesKey("mic_rms_threshold_v2")
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
     }
 
@@ -65,7 +65,7 @@ class PreferencesStore(private val context: Context) {
                 .coerceIn(0, ChristmasRewards.maxDecorations),
             totalNotesPlayed = prefs[Keys.TOTAL_NOTES_PLAYED] ?: 0,
             bestScores = bestScoresMap,
-            micSensitivityRms = prefs[Keys.MIC_RMS_THRESHOLD] ?: 0.018f,
+            micSensitivityRms = prefs[Keys.MIC_RMS_THRESHOLD] ?: 0.042f,
             hapticFeedbackEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true
         )
     }
@@ -109,7 +109,7 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setMicSensitivityRms(rmsThreshold: Float) {
         context.dataStore.edit { prefs ->
-            prefs[Keys.MIC_RMS_THRESHOLD] = rmsThreshold.coerceIn(0.005f, 0.08f)
+            prefs[Keys.MIC_RMS_THRESHOLD] = rmsThreshold.coerceIn(0.015f, 0.120f)
         }
     }
 
