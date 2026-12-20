@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pianonotes.model.ChristmasRewards
 import com.pianonotes.model.SessionSummary
 import com.pianonotes.ui.components.SnowfallOverlay
 import com.pianonotes.ui.theme.CardSurface
@@ -105,19 +106,17 @@ fun ResultScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (summary.christmasStarsEarned > 0) {
-                        Surface(
-                            color = PineGreenSoft,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Text(
-                                text = "+${summary.christmasStarsEarned} ⭐ pour ton sapin !",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = PineGreen,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                            )
-                        }
+                    Surface(
+                        color = PineGreenSoft,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "🎄 Sapin : ${summary.finalTreeDecorations}/${ChristmasRewards.maxDecorations}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PineGreen,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
                     }
 
                     if (summary.isNewRecord) {
@@ -147,8 +146,7 @@ fun ResultScreen(
                     }
                 }
 
-                // Newly unlocked Christmas tree ornaments showcase!
-                if (summary.newlyUnlockedOrnaments.isNotEmpty()) {
+                if (summary.peakTreeDecorations >= ChristmasRewards.maxDecorations) {
                     Spacer(modifier = Modifier.height(14.dp))
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -156,28 +154,16 @@ fun ResultScreen(
                         colors = CardDefaults.cardColors(containerColor = FestiveGoldSoft),
                         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                     ) {
-                        Column(
+                        Text(
+                            text = "🌟 Bravo ! Tu as entièrement décoré le sapin de Noël !",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF92400E),
+                            textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "🎁 Nouveau cadeau pour ton sapin !",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF92400E)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            for (ornament in summary.newlyUnlockedOrnaments) {
-                                Text(
-                                    text = "${ornament.emoji} ${ornament.titleFr} — ${ornament.descriptionFr}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = SlateDark,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                                .padding(14.dp)
+                        )
                     }
                 }
 

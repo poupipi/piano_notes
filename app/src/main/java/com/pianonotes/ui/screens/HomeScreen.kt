@@ -69,10 +69,10 @@ fun HomeScreen(
     onOpenCalibration: () -> Unit
 ) {
     val selectedLevel = settings.selectedDifficulty
-    val totalStars = settings.totalChristmasStars
-    val unlocked = ChristmasRewards.unlockedOrnaments(totalStars)
-    val nextOrnament = ChristmasRewards.nextLockedOrnament(totalStars)
-    val rank = ChristmasRewards.rankForStars(totalStars)
+    val currentDecos = settings.currentTreeDecorations
+    val bestDecos = settings.bestTreeDecorations
+    val nextOrnament = ChristmasRewards.nextOrnament(currentDecos)
+    val rank = ChristmasRewards.rankForBestDecorations(bestDecos)
 
     Scaffold(containerColor = SnowyBackground) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -107,7 +107,7 @@ fun HomeScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "${rank.emoji} ${rank.titleFr} • ⭐ $totalStars étoiles",
+                                text = "${rank.emoji} ${rank.titleFr} • Record sapin : $bestDecos/${ChristmasRewards.maxDecorations}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = FestiveGoldSoft
                             )
@@ -137,16 +137,15 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Mon Sapin de Noël (${unlocked.size}/${ChristmasRewards.ornaments.size} décos)",
+                                    text = "Mon Sapin de Noël ($currentDecos/${ChristmasRewards.maxDecorations} décos)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                                 val subtitle = if (nextOrnament != null) {
-                                    val missing = (nextOrnament.requiredStars - totalStars).coerceAtLeast(0)
-                                    "Prochain cadeau : ${nextOrnament.emoji} ${nextOrnament.titleFr} (encore $missing ⭐)"
+                                    "Enchaîne les notes sans erreur ! Suivante : ${nextOrnament.emoji} ${nextOrnament.titleFr}"
                                 } else {
-                                    "🌟 Ton sapin est complet, bravo !"
+                                    "🌟 Ton sapin est complet (12/12), bravo !"
                                 }
                                 Text(
                                     text = subtitle,
@@ -163,9 +162,7 @@ fun HomeScreen(
 
                         if (nextOrnament != null) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            val prevThreshold = unlocked.lastOrNull()?.requiredStars ?: 0
-                            val span = (nextOrnament.requiredStars - prevThreshold).coerceAtLeast(1)
-                            val progress = ((totalStars - prevThreshold).toFloat() / span).coerceIn(0f, 1f)
+                            val progress = currentDecos.toFloat() / ChristmasRewards.maxDecorations.toFloat()
                             LinearProgressIndicator(
                                 progress = { progress },
                                 modifier = Modifier

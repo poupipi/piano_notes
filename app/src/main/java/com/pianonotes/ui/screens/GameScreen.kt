@@ -48,8 +48,10 @@ import com.pianonotes.game.GameUiState
 import com.pianonotes.game.HintDirection
 import com.pianonotes.game.PlayFeedback
 import com.pianonotes.model.Accidental
+import com.pianonotes.model.ChristmasRewards
 import com.pianonotes.model.Clef
 import com.pianonotes.model.GameMode
+import com.pianonotes.ui.components.ChristmasTreeGraphic
 import com.pianonotes.ui.components.MusicStaff
 import com.pianonotes.ui.components.SnowfallOverlay
 import com.pianonotes.ui.components.StaffNoteHighlight
@@ -87,10 +89,12 @@ fun GameScreen(
         else -> StaffNoteHighlight.NORMAL
     }
 
+    val activeOrnaments = ChristmasRewards.activeOrnaments(state.treeDecorations)
+    val nextOrnament = ChristmasRewards.nextOrnament(state.treeDecorations)
+
     Scaffold(
         containerColor = SnowyBackground,
         bottomBar = {
-            // Live Microphone Listener Indicator pinned at the bottom
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -196,12 +200,12 @@ fun GameScreen(
                     val thirdLabel = when (state.mode) {
                         GameMode.TIMED_60S -> "Temps"
                         GameMode.SPRINT_15_NOTES -> "Notes"
-                        GameMode.FREE_PRACTICE -> "Étoiles"
+                        GameMode.FREE_PRACTICE -> "Sapin"
                     }
                     val thirdValue = when (state.mode) {
                         GameMode.TIMED_60S -> "${state.remainingSeconds ?: 0} s"
                         GameMode.SPRINT_15_NOTES -> "${state.correctCount}/${state.mode.targetNoteCount}"
-                        GameMode.FREE_PRACTICE -> "⭐ ${state.sessionChristmasStars}"
+                        GameMode.FREE_PRACTICE -> "🎄 ${state.treeDecorations}/${ChristmasRewards.maxDecorations}"
                     }
                     HudPill(
                         label = thirdLabel,
@@ -212,29 +216,74 @@ fun GameScreen(
                     )
                 }
 
-                // Instant celebration banner when a new Christmas tree ornament unlocks mid-game!
-                val unlocked = state.latestUnlockedOrnament
-                if (unlocked != null) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        color = FestiveGoldSoft,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // LIVE Christmas Tree Card: decorates 1 ornament per consecutive hit, resets on miss!
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = CardSurface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "🎁 Nouvelle décoration débloquée : ${unlocked.emoji} ${unlocked.titleFr} !",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF92400E),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ChristmasTreeGraphic(
+                            ornaments = activeOrnaments,
+                            compact = true,
+                            modifier = Modifier
+                                .size(width = 86.dp, height = 98.dp)
+                                .clip(RoundedCornerShape(14.dp))
                         )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sapin : ${state.treeDecorations} / ${ChristmasRewards.maxDecorations} décorations",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = SlateDark
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val treeSubtext = when {
+                                state.feedback is PlayFeedback.Wrong && state.feedback.treeWasReset ->
+                                    "Oups ! Les décos ont glissé — on redécore ! 🎄"
+                                nextOrnament != null ->
+                                    "Prochaine : ${nextOrnament.emoji} ${nextOrnament.titleFr}"
+                                else ->
+                                    "🌟 Sapin complet ! Continue ta série !"
+                            }
+                            Text(
+                                text = treeSubtext,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (state.feedback is PlayFeedback.Wrong && state.feedback.treeWasReset) {
+                                    WarmAmber
+                                } else {
+                                    PineGreen
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = {
+                                    state.treeDecorations.toFloat() / ChristmasRewards.maxDecorations.toFloat()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = FestiveGold,
+                                trackColor = Color(0xFFE2E8F0)
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Musical Staff Card
+                // Grand Staff Card (Treble + Bass always shown together)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(26.dp),
@@ -244,10 +293,9 @@ fun GameScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Clef badge + accidental hint pill
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -282,12 +330,12 @@ fun GameScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
 
                         MusicStaff(
                             note = state.targetNote,
                             highlight = staffHighlight,
-                            height = 276.dp
+                            height = 256.dp
                         )
 
                         if (state.showHintName) {
@@ -312,14 +360,14 @@ fun GameScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Feedback Banner
                 FeedbackBanner(feedback = state.feedback, audioError = state.audioError)
 
                 // Optional Hint Button in Free Practice mode
                 if (state.mode == GameMode.FREE_PRACTICE && !state.showHintName) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     FilledTonalButton(
                         onClick = onRequestHint,
                         shape = RoundedCornerShape(14.dp)
@@ -397,7 +445,7 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(68.dp),
+                        .height(58.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -410,20 +458,14 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
 
             is PlayFeedback.Correct -> {
                 val reactionSec = String.format(Locale.FRANCE, "%.1f s", current.reactionTimeMs / 1000f)
-                val bonusText = buildString {
-                    append("+${current.pointsEarned} pts")
-                    if (current.multiplier > 1f) {
-                        append(" (x${if (current.multiplier == current.multiplier.toInt().toFloat()) current.multiplier.toInt() else current.multiplier})")
-                    }
-                    append(" • +${current.christmasStarsEarned} ⭐")
-                }
+                val ornamentNote = current.addedOrnament?.let { " • +${it.emoji} ${it.titleFr}" } ?: ""
                 Surface(
                     color = PineGreenSoft,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
@@ -431,18 +473,18 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
                             tint = PineGreen,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "${current.praiseFr} ${current.noteName}",
+                                text = "${current.praiseFr} ${current.noteName}$ornamentNote",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF065F46)
                             )
                             Text(
-                                text = "$bonusText • $reactionSec" + if (current.speedBonus >= 75) " ⚡" else "",
+                                text = "+${current.pointsEarned} pts • $reactionSec" + if (current.speedBonus >= 75) " ⚡" else "",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF047857)
                             )
@@ -453,8 +495,8 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
 
             is PlayFeedback.Wrong -> {
                 val hintText = when (current.hintDirection) {
-                    HintDirection.HIGHER -> "essaie un peu plus haut ↑ (à droite)"
-                    HintDirection.LOWER -> "essaie un peu plus bas ↓ (à gauche)"
+                    HintDirection.HIGHER -> "essaie plus haut ↑ (à droite)"
+                    HintDirection.LOWER -> "essaie plus bas ↓ (à gauche)"
                 }
                 Surface(
                     color = WarmAmberSoft,
@@ -462,7 +504,7 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {

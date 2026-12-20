@@ -164,6 +164,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
 
         AppScreen.Tree -> TreeScreen(
             settings = settings,
+            onResetTree = viewModel::resetTreeManually,
             onBack = viewModel::returnHome
         )
     }

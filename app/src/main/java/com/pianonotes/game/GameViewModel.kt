@@ -45,13 +45,14 @@ sealed interface PlayFeedback {
         val speedBonus: Int,
         val multiplier: Float,
         val reactionTimeMs: Long,
-        val christmasStarsEarned: Int,
+        val addedOrnament: ChristmasOrnament?,
         val praiseFr: String
     ) : PlayFeedback
 
     data class Wrong(
         val playedLabel: String,
-        val hintDirection: HintDirection
+        val hintDirection: HintDirection,
+        val treeWasReset: Boolean
     ) : PlayFeedback
 }
 
@@ -69,8 +70,8 @@ data class GameUiState(
     val bestStreak: Int = 0,
     val correctCount: Int = 0,
     val wrongAttempts: Int = 0,
-    val sessionChristmasStars: Int = 0,
-    val latestUnlockedOrnament: ChristmasOrnament? = null,
+    val treeDecorations: Int = 0,
+    val peakTreeDecorations: Int = 0,
     val lastReactionMs: Long? = null,
     val remainingSeconds: Int? = null,
     val elapsedMs: Long = 0L,
@@ -119,7 +120,6 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private var noteShownAtMs: Long = 0L
     private var hadWrongAttemptOnCurrentNote: Boolean = false
     private val reactionTimesMs = mutableListOf<Long>()
-    private val sessionUnlockedOrnaments = mutableListOf<ChristmasOrnament>()
 
     private val christmasPraises = listOf(
         "Ho Ho Ho ! Bravo !",
@@ -148,7 +148,6 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         noteGenerator.reset(difficulty)
         stabilizer.reset()
         reactionTimesMs.clear()
-        sessionUnlockedOrnaments.clear()
         hadWrongAttemptOnCurrentNote = false
 
         val firstNote = noteGenerator.nextNote()
@@ -156,10 +155,22 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         sessionStartMs = now
         noteShownAtMs = now
 
+        // Continue decorating the current tree across sessions unless it was already completed (12/12)
+        val initialDecorations = _settings.value.currentTreeDecorations.let { saved ->
+            if (saved >= ChristmasRewards.maxDecorations) 0 else saved
+        }
+        if (initialDecorations == 0 && _settings.value.currentTreeDecorations >= ChristmasRewards.maxDecorations) {
+            viewModelScope.launch {
+                preferencesStore.updateTreeDecorations(0, incrementTotalNotes = false)
+            }
+        }
+
         _gameState.value = GameUiState(
             mode = mode,
             difficulty = difficulty,
             targetNote = firstNote,
+            treeDecorations = initialDecorations,
+            peakTreeDecorations = initialDecorations,
             remainingSeconds = mode.durationSeconds,
             feedback = PlayFeedback.Idle
         )
@@ -179,6 +190,12 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     fun openChristmasTree() {
         stopAudioAndTimers()
         _screen.value = AppScreen.Tree
+    }
+
+    fun resetTreeManually() {
+        viewModelScope.launch {
+            preferencesStore.updateTreeDecorations(0, incrementTotalNotes = false)
+        }
     }
 
     fun returnHome() {
@@ -255,26 +272,30 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
             val newCorrectCount = state.correctCount + 1
             val newBestStreak = maxOf(state.bestStreak, award.newStreak)
+
+            // Decorate the tree +1 ornament per consecutive correct note (up to 12)!
+            val newDecorations = (state.treeDecorations + 1).coerceAtMost(ChristmasRewards.maxDecorations)
+            val addedOrnament = if (newDecorations > state.treeDecorations) {
+                ChristmasRewards.ornamentAddedAt(newDecorations)
+            } else {
+                null
+            }
+            val newPeakDecorations = maxOf(state.peakTreeDecorations, newDecorations)
+
             stabilizer.onTargetAdvanced(target.midiNumber, nowMs)
 
             if (_settings.value.hapticFeedbackEnabled) {
                 _hapticEvents.tryEmit(true)
             }
 
-            val praise = christmasPraises[newCorrectCount % christmasPraises.size]
-
-            // Immediately persist earned Christmas stars so progress is never lost
             viewModelScope.launch {
-                val (prevStars, newStars) = preferencesStore.addChristmasStars(
-                    starsDelta = award.christmasStarsEarned,
-                    notesDelta = 1
+                preferencesStore.updateTreeDecorations(
+                    currentCount = newDecorations,
+                    incrementTotalNotes = true
                 )
-                val unlocked = ChristmasRewards.newlyUnlockedOrnaments(prevStars, newStars)
-                if (unlocked.isNotEmpty()) {
-                    sessionUnlockedOrnaments.addAll(unlocked)
-                    _gameState.update { it.copy(latestUnlockedOrnament = unlocked.last()) }
-                }
             }
+
+            val praise = christmasPraises[newCorrectCount % christmasPraises.size]
 
             _gameState.update {
                 it.copy(
@@ -282,7 +303,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     streak = award.newStreak,
                     bestStreak = newBestStreak,
                     correctCount = newCorrectCount,
-                    sessionChristmasStars = it.sessionChristmasStars + award.christmasStarsEarned,
+                    treeDecorations = newDecorations,
+                    peakTreeDecorations = newPeakDecorations,
                     lastReactionMs = reactionMs,
                     isTransitioning = true,
                     feedback = PlayFeedback.Correct(
@@ -291,7 +313,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                         speedBonus = award.speedBonus,
                         multiplier = award.multiplier,
                         reactionTimeMs = reactionMs,
-                        christmasStarsEarned = award.christmasStarsEarned,
+                        addedOrnament = addedOrnament,
                         praiseFr = praise
                     )
                 )
@@ -317,7 +339,9 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         } else {
+            // Wrong note: RESET tree decorations back to 0!
             hadWrongAttemptOnCurrentNote = true
+            val treeWasReset = state.treeDecorations > 0
             val direction = if (detected.midiNumber < target.midiNumber) {
                 HintDirection.HIGHER
             } else {
@@ -326,13 +350,20 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             if (_settings.value.hapticFeedbackEnabled) {
                 _hapticEvents.tryEmit(false)
             }
+            if (treeWasReset) {
+                viewModelScope.launch {
+                    preferencesStore.updateTreeDecorations(0, incrementTotalNotes = false)
+                }
+            }
             _gameState.update {
                 it.copy(
                     streak = 0,
+                    treeDecorations = 0,
                     wrongAttempts = it.wrongAttempts + 1,
                     feedback = PlayFeedback.Wrong(
                         playedLabel = detected.fullFrenchLabel,
-                        hintDirection = direction
+                        hintDirection = direction,
+                        treeWasReset = treeWasReset
                     )
                 )
             }
@@ -382,20 +413,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             averageReactionMs = avgReaction
         )
 
-        val bonusStars = ChristmasRewards.sessionBonusStars(
-            mode = state.mode,
-            difficulty = state.difficulty,
-            roundStars = stars,
-            correctCount = state.correctCount
-        )
-
         viewModelScope.launch {
-            if (bonusStars > 0) {
-                val (prevStars, newStars) = preferencesStore.addChristmasStars(starsDelta = bonusStars)
-                val bonusUnlocked = ChristmasRewards.newlyUnlockedOrnaments(prevStars, newStars)
-                sessionUnlockedOrnaments.addAll(bonusUnlocked)
-            }
-
             val isNewRecord = if (state.score > 0) {
                 preferencesStore.updateBestScoreIfHigher(state.mode, state.difficulty, state.score)
             } else {
@@ -412,8 +430,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 elapsedMs = elapsed,
                 stars = stars,
                 isNewRecord = isNewRecord,
-                christmasStarsEarned = state.sessionChristmasStars + bonusStars,
-                newlyUnlockedOrnaments = sessionUnlockedOrnaments.distinctBy { it.id }
+                finalTreeDecorations = state.treeDecorations,
+                peakTreeDecorations = state.peakTreeDecorations
             )
             _screen.value = AppScreen.Result(summary)
         }

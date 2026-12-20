@@ -17,6 +17,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -31,16 +34,27 @@ jobs:
       - name: Run unit tests & build Debug APK
         run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
 
-      - name: Prepare versioned APK filename
+      - name: Prepare release tag and APK filename
         run: |
-          APK_NAME="PianoNotes-build-${{ github.run_number }}.apk"
+          EXACT_TAG=$(git describe --tags --exact-match 2>/dev/null || true)
+          if [ -n "$EXACT_TAG" ]; then
+            RELEASE_TAG="$EXACT_TAG"
+            RELEASE_NAME="Piano de Noël — v${EXACT_TAG}"
+            APK_NAME="PianoNotes-${EXACT_TAG}.apk"
+          else
+            RELEASE_TAG="build-${{ github.run_number }}"
+            RELEASE_NAME="Piano de Noël — Build #${{ github.run_number }}"
+            APK_NAME="PianoNotes-build-${{ github.run_number }}.apk"
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "RELEASE_NAME=$RELEASE_NAME" >> "$GITHUB_ENV"
           echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: piano-notes-build-${{ github.run_number }}-apk
+          name: piano-notes-${{ env.RELEASE_TAG }}-apk
           path: ${{ env.APK_NAME }}
           retention-days: 30
 
@@ -48,10 +62,13 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: "Piano de Noël — Build #${{ github.run_number }}"
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_NAME }}
           body: |
-            Build automatique **#${{ github.run_number }}** (`${{ github.sha }}`) — **Piano de Noël** (3 niveaux : Fa3–Sol4, Fa3–Sol4 ♯/♭, Do3–Do5 ♯/♭ + Sapin de Noël interactif).
+            **${{ env.RELEASE_NAME }}** (`${{ github.sha }}`) — **Piano de Noël** :
+            - Double portée de piano (clé de sol + clé de fa)
+            - 3 niveaux (`Fa3–Sol4`, `Fa3–Sol4 ♯/♭`, `Do3–Do5 ♯/♭`)
+            - Sapin de Noël qui se décore à chaque bonne note d'affilée (reset en cas d'erreur)
 
             📱 **Sur smartphone Android** : appuie sur `${{ env.APK_NAME }}` ci-dessous pour télécharger et installer l'application.
           files: ${{ env.APK_NAME }}

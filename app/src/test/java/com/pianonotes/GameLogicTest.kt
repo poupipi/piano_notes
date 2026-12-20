@@ -10,6 +10,7 @@ import com.pianonotes.model.NoteCatalog
 import com.pianonotes.model.ScoreCalculator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -80,7 +81,7 @@ class GameLogicTest {
     }
 
     @Test
-    fun fastCleanHitAwardsFullBasePlusMaxSpeedBonusAndChristmasStars() {
+    fun fastCleanHitAwardsFullBasePlusMaxSpeedBonus() {
         val award = ScoreCalculator.calculateAward(
             reactionTimeMs = 750L,
             currentStreak = 0,
@@ -92,33 +93,20 @@ class GameLogicTest {
         assertEquals(1.0f, award.multiplier, 0.001f)
         assertEquals(200, award.totalPoints)
         assertEquals(1, award.newStreak)
-        assertEquals(1, award.christmasStarsEarned)
     }
 
     @Test
-    fun accidentalLevelsAndFiveNoteStreaksAwardExtraChristmasStars() {
-        val award = ScoreCalculator.calculateAward(
-            reactionTimeMs = 1000L,
-            currentStreak = 4,
-            hadWrongAttemptOnCurrentNote = false,
-            difficulty = DifficultyLevel.LEVEL_3_C3_C5_ACCIDENTALS
-        )
-        assertEquals(5, award.newStreak)
-        // 1 base + 1 accidental-level bonus + 2 streak-of-5 bonus = 4 stars
-        assertEquals(4, award.christmasStarsEarned)
-    }
+    fun christmasTreeDecoratesOneOrnamentPerStreakAndResetsCleanlyAtZero() {
+        assertEquals(0, ChristmasRewards.activeOrnaments(0).size)
+        assertEquals(1, ChristmasRewards.activeOrnaments(1).size)
+        assertEquals("red_bauble", ChristmasRewards.ornamentAddedAt(1)?.id)
+        assertEquals("candy_cane", ChristmasRewards.nextOrnament(1)?.id)
+        assertEquals(ChristmasRewards.maxDecorations, ChristmasRewards.activeOrnaments(12).size)
+        assertEquals(ChristmasRewards.maxDecorations, ChristmasRewards.activeOrnaments(25).size)
+        assertNull(ChristmasRewards.nextOrnament(12))
 
-    @Test
-    fun christmasRewardsUnlockProgressivelyAndDetectNewUnlocks() {
-        assertEquals(0, ChristmasRewards.unlockedOrnaments(0).size)
-        assertEquals(1, ChristmasRewards.unlockedOrnaments(3).size)
-        assertEquals(ChristmasRewards.ornaments.size, ChristmasRewards.unlockedOrnaments(500).size)
-
-        val newlyUnlocked = ChristmasRewards.newlyUnlockedOrnaments(previousStars = 2, newStars = 9)
-        assertEquals(listOf("red_bauble", "candy_cane"), newlyUnlocked.map { it.id })
-
-        assertEquals("Petit Flocon", ChristmasRewards.rankForStars(0).titleFr)
-        assertEquals("Virtuose du Père Noël", ChristmasRewards.rankForStars(300).titleFr)
+        assertEquals("Petit Flocon", ChristmasRewards.rankForBestDecorations(0).titleFr)
+        assertEquals("Virtuose du Père Noël", ChristmasRewards.rankForBestDecorations(12).titleFr)
     }
 
     @Test

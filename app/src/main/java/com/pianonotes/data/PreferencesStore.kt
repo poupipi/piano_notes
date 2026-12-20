@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.pianonotes.model.ChristmasRewards
 import com.pianonotes.model.DifficultyLevel
 import com.pianonotes.model.GameMode
 import kotlinx.coroutines.flow.Flow
@@ -17,7 +18,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class UserSettings(
     val selectedDifficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL,
-    val totalChristmasStars: Int = 0,
+    val currentTreeDecorations: Int = 0,
+    val bestTreeDecorations: Int = 0,
     val totalNotesPlayed: Int = 0,
     val bestScores: Map<String, Int> = emptyMap(),
     val micSensitivityRms: Float = 0.018f,
@@ -36,7 +38,8 @@ class PreferencesStore(private val context: Context) {
 
     private object Keys {
         val SELECTED_DIFFICULTY = intPreferencesKey("selected_difficulty")
-        val TOTAL_CHRISTMAS_STARS = intPreferencesKey("total_christmas_stars")
+        val CURRENT_TREE_DECORATIONS = intPreferencesKey("current_tree_decorations")
+        val BEST_TREE_DECORATIONS = intPreferencesKey("best_tree_decorations")
         val TOTAL_NOTES_PLAYED = intPreferencesKey("total_notes_played")
         val MIC_RMS_THRESHOLD = floatPreferencesKey("mic_rms_threshold")
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
@@ -56,7 +59,10 @@ class PreferencesStore(private val context: Context) {
         }
         UserSettings(
             selectedDifficulty = DifficultyLevel.fromNumber(prefs[Keys.SELECTED_DIFFICULTY] ?: 1),
-            totalChristmasStars = prefs[Keys.TOTAL_CHRISTMAS_STARS] ?: 0,
+            currentTreeDecorations = (prefs[Keys.CURRENT_TREE_DECORATIONS] ?: 0)
+                .coerceIn(0, ChristmasRewards.maxDecorations),
+            bestTreeDecorations = (prefs[Keys.BEST_TREE_DECORATIONS] ?: 0)
+                .coerceIn(0, ChristmasRewards.maxDecorations),
             totalNotesPlayed = prefs[Keys.TOTAL_NOTES_PLAYED] ?: 0,
             bestScores = bestScoresMap,
             micSensitivityRms = prefs[Keys.MIC_RMS_THRESHOLD] ?: 0.018f,
@@ -70,19 +76,18 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
-    suspend fun addChristmasStars(starsDelta: Int, notesDelta: Int = 0): Pair<Int, Int> {
-        var previous = 0
-        var updated = 0
+    suspend fun updateTreeDecorations(currentCount: Int, incrementTotalNotes: Boolean = false) {
+        val clamped = currentCount.coerceIn(0, ChristmasRewards.maxDecorations)
         context.dataStore.edit { prefs ->
-            previous = prefs[Keys.TOTAL_CHRISTMAS_STARS] ?: 0
-            updated = (previous + starsDelta).coerceAtLeast(0)
-            prefs[Keys.TOTAL_CHRISTMAS_STARS] = updated
-            if (notesDelta > 0) {
-                val prevNotes = prefs[Keys.TOTAL_NOTES_PLAYED] ?: 0
-                prefs[Keys.TOTAL_NOTES_PLAYED] = prevNotes + notesDelta
+            prefs[Keys.CURRENT_TREE_DECORATIONS] = clamped
+            val best = prefs[Keys.BEST_TREE_DECORATIONS] ?: 0
+            if (clamped > best) {
+                prefs[Keys.BEST_TREE_DECORATIONS] = clamped
+            }
+            if (incrementTotalNotes) {
+                prefs[Keys.TOTAL_NOTES_PLAYED] = (prefs[Keys.TOTAL_NOTES_PLAYED] ?: 0) + 1
             }
         }
-        return previous to updated
     }
 
     suspend fun updateBestScoreIfHigher(

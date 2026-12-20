@@ -1,16 +1,15 @@
 package com.pianonotes.model
 
 /**
- * Playful Christmas reward system:
- * Children collect "Étoiles de Noël" on every correct note and challenge completion
- * to unlock 12 festive ornaments placed directly on their interactive Christmas tree,
- * while climbing cheerful elf musician ranks!
+ * Streak-based Christmas tree reward system:
+ * Each consecutive correct note hangs 1 new ornament on the tree (1..12).
+ * Missing a note resets the tree decorations back to 0!
  */
 data class ChristmasOrnament(
     val id: String,
     val titleFr: String,
     val emoji: String,
-    val requiredStars: Int,
+    val requiredStreak: Int,
     val treeXFraction: Float,
     val treeYFraction: Float,
     val descriptionFr: String
@@ -19,7 +18,7 @@ data class ChristmasOrnament(
 data class ElfRank(
     val titleFr: String,
     val emoji: String,
-    val minStars: Int
+    val minBestDecorations: Int
 )
 
 object ChristmasRewards {
@@ -29,155 +28,131 @@ object ChristmasRewards {
             id = "red_bauble",
             titleFr = "Boule Rubis",
             emoji = "🔴",
-            requiredStars = 3,
+            requiredStreak = 1,
             treeXFraction = 0.37f,
             treeYFraction = 0.72f,
-            descriptionFr = "Ta toute première boule brillante !"
+            descriptionFr = "1 note réussie : ta 1ʳᵉ boule brillante !"
         ),
         ChristmasOrnament(
             id = "candy_cane",
             titleFr = "Sucre d'Orge",
             emoji = "🍬",
-            requiredStars = 8,
+            requiredStreak = 2,
             treeXFraction = 0.63f,
             treeYFraction = 0.70f,
-            descriptionFr = "Un sucre d'orge croquant pour ton sapin."
+            descriptionFr = "2 notes de suite : un sucre d'orge croquant !"
         ),
         ChristmasOrnament(
             id = "golden_bell",
             titleFr = "Clochette d'Or",
             emoji = "🔔",
-            requiredStars = 15,
+            requiredStreak = 3,
             treeXFraction = 0.50f,
             treeYFraction = 0.62f,
-            descriptionFr = "Elle tinte à chaque belle note !"
+            descriptionFr = "3 notes de suite : elle tinte sur le sapin !"
         ),
         ChristmasOrnament(
             id = "magic_snowflake",
             titleFr = "Flocon Magique",
             emoji = "❄️",
-            requiredStars = 25,
+            requiredStreak = 4,
             treeXFraction = 0.40f,
             treeYFraction = 0.54f,
-            descriptionFr = "Un flocon scintillant venu du Pôle Nord."
+            descriptionFr = "4 notes de suite : un flocon scintillant !"
         ),
         ChristmasOrnament(
             id = "christmas_stocking",
             titleFr = "Chaussette de Noël",
             emoji = "🧦",
-            requiredStars = 40,
+            requiredStreak = 5,
             treeXFraction = 0.61f,
             treeYFraction = 0.52f,
-            descriptionFr = "Prête à accueillir les surprises !"
+            descriptionFr = "5 notes de suite : prête pour les cadeaux !"
         ),
         ChristmasOrnament(
             id = "surprise_gift",
             titleFr = "Cadeau Surprise",
             emoji = "🎁",
-            requiredStars = 60,
+            requiredStreak = 6,
             treeXFraction = 0.30f,
             treeYFraction = 0.87f,
-            descriptionFr = "Un beau paquet déposé au pied du sapin."
+            descriptionFr = "6 notes de suite : un paquet au pied du sapin !"
         ),
         ChristmasOrnament(
             id = "snowman",
             titleFr = "Bonhomme de Neige",
             emoji = "⛄",
-            requiredStars = 85,
+            requiredStreak = 7,
             treeXFraction = 0.72f,
             treeYFraction = 0.87f,
-            descriptionFr = "Il applaudit tes séries de notes !"
+            descriptionFr = "7 notes de suite : il t'applaudit !"
         ),
         ChristmasOrnament(
             id = "little_reindeer",
             titleFr = "Petit Renne",
             emoji = "🦌",
-            requiredStars = 115,
+            requiredStreak = 8,
             treeXFraction = 0.43f,
             treeYFraction = 0.39f,
-            descriptionFr = "Rudolphe adore t'écouter au piano."
+            descriptionFr = "8 notes de suite : Rudolphe adore t'écouter !"
         ),
         ChristmasOrnament(
             id = "gingerbread",
             titleFr = "Pain d'Épices",
             emoji = "🍪",
-            requiredStars = 150,
+            requiredStreak = 9,
             treeXFraction = 0.58f,
             treeYFraction = 0.37f,
-            descriptionFr = "Un délicieux biscuit de Noël !"
+            descriptionFr = "9 notes de suite : un biscuit de Noël !"
         ),
         ChristmasOrnament(
             id = "music_elf",
             titleFr = "Lutin Musicien",
             emoji = "🧝",
-            requiredStars = 195,
+            requiredStreak = 10,
             treeXFraction = 0.50f,
             treeYFraction = 0.46f,
-            descriptionFr = "Le meilleur ami des petits pianistes."
+            descriptionFr = "10 notes de suite : le lutin du piano !"
         ),
         ChristmasOrnament(
             id = "santa_sleigh",
             titleFr = "Traîneau Magique",
             emoji = "🛷",
-            requiredStars = 250,
+            requiredStreak = 11,
             treeXFraction = 0.50f,
             treeYFraction = 0.27f,
-            descriptionFr = "En route pour le grand concert du 24 !"
+            descriptionFr = "11 notes de suite : en route pour le 24 !"
         ),
         ChristmasOrnament(
             id = "top_star",
             titleFr = "Grande Étoile du Sapin",
             emoji = "🌟",
-            requiredStars = 320,
+            requiredStreak = 12,
             treeXFraction = 0.50f,
             treeYFraction = 0.11f,
-            descriptionFr = "La couronne d'or tout en haut du sapin !"
+            descriptionFr = "12 notes de suite : ton sapin est complet !"
         )
     )
 
+    val maxDecorations: Int = ornaments.size
+
     val ranks: List<ElfRank> = listOf(
         ElfRank("Petit Flocon", "❄️", 0),
-        ElfRank("Lutin Apprenti", "🎄", 15),
-        ElfRank("Lutin Mélodiste", "🔔", 50),
-        ElfRank("Chef d'Orchestre de Noël", "🦌", 120),
-        ElfRank("Virtuose du Père Noël", "🎅", 250)
+        ElfRank("Lutin Apprenti", "🎄", 3),
+        ElfRank("Lutin Mélodiste", "🔔", 6),
+        ElfRank("Chef d'Orchestre de Noël", "🦌", 9),
+        ElfRank("Virtuose du Père Noël", "🎅", 12)
     )
 
-    fun unlockedOrnaments(totalStars: Int): List<ChristmasOrnament> =
-        ornaments.filter { totalStars >= it.requiredStars }
+    fun activeOrnaments(decorationCount: Int): List<ChristmasOrnament> =
+        ornaments.take(decorationCount.coerceIn(0, maxDecorations))
 
-    fun nextLockedOrnament(totalStars: Int): ChristmasOrnament? =
-        ornaments.firstOrNull { totalStars < it.requiredStars }
+    fun nextOrnament(decorationCount: Int): ChristmasOrnament? =
+        ornaments.getOrNull(decorationCount.coerceAtLeast(0))
 
-    fun newlyUnlockedOrnaments(previousStars: Int, newStars: Int): List<ChristmasOrnament> =
-        ornaments.filter { it.requiredStars in (previousStars + 1)..newStars }
+    fun ornamentAddedAt(newDecorationCount: Int): ChristmasOrnament? =
+        if (newDecorationCount in 1..maxDecorations) ornaments[newDecorationCount - 1] else null
 
-    fun rankForStars(totalStars: Int): ElfRank =
-        ranks.lastOrNull { totalStars >= it.minStars } ?: ranks.first()
-
-    /**
-     * Bonus Christmas stars earned at the end of a session (in addition to 1 star per correct note).
-     */
-    fun sessionBonusStars(
-        mode: GameMode,
-        difficulty: DifficultyLevel,
-        roundStars: Int,
-        correctCount: Int
-    ): Int {
-        if (correctCount <= 0) return 0
-        val modeBonus = when (mode) {
-            GameMode.FREE_PRACTICE -> if (correctCount >= 10) 3 else 0
-            GameMode.TIMED_60S, GameMode.SPRINT_15_NOTES -> when (roundStars) {
-                3 -> 12
-                2 -> 6
-                else -> 3
-            }
-        }
-        val difficultyBonus = when (difficulty) {
-            DifficultyLevel.LEVEL_1_F3_G4_NATURAL -> 0
-            DifficultyLevel.LEVEL_2_F3_G4_ACCIDENTALS -> 3
-            DifficultyLevel.LEVEL_3_C3_C5_ACCIDENTALS -> 5
-        }
-        return modeBonus + if (correctCount >= 5) difficultyBonus else 0
-    }
+    fun rankForBestDecorations(bestDecorations: Int): ElfRank =
+        ranks.lastOrNull { bestDecorations >= it.minBestDecorations } ?: ranks.first()
 }

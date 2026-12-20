@@ -14,7 +14,7 @@ enum class GameMode(
     ),
     TIMED_60S(
         titleFr = "Défi 60 secondes",
-        subtitleFr = "Un maximum de cadeaux en 1 minute",
+        subtitleFr = "Un maximum de points en 1 minute",
         durationSeconds = 60
     ),
     SPRINT_15_NOTES(
@@ -29,8 +29,7 @@ data class NoteScoreAward(
     val speedBonus: Int,
     val multiplier: Float,
     val totalPoints: Int,
-    val newStreak: Int,
-    val christmasStarsEarned: Int
+    val newStreak: Int
 )
 
 data class SessionSummary(
@@ -44,8 +43,8 @@ data class SessionSummary(
     val elapsedMs: Long,
     val stars: Int,
     val isNewRecord: Boolean,
-    val christmasStarsEarned: Int = 0,
-    val newlyUnlockedOrnaments: List<ChristmasOrnament> = emptyList()
+    val finalTreeDecorations: Int = 0,
+    val peakTreeDecorations: Int = 0
 ) {
     val accuracyPercent: Int
         get() {
@@ -73,7 +72,7 @@ object ScoreCalculator {
         reactionTimeMs: Long,
         currentStreak: Int,
         hadWrongAttemptOnCurrentNote: Boolean,
-        difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL
+        @Suppress("UNUSED_PARAMETER") difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL
     ): NoteScoreAward {
         val newStreak = if (hadWrongAttemptOnCurrentNote) 1 else currentStreak + 1
         val base = if (hadWrongAttemptOnCurrentNote) BASE_POINTS_AFTER_MISTAKE else BASE_POINTS_CLEAN
@@ -93,18 +92,12 @@ object ScoreCalculator {
         val multiplier = streakMultiplier(newStreak)
         val total = ((base + speedBonus) * multiplier).roundToInt()
 
-        // Every correct note earns at least 1 Christmas star; streaks & levels with accidentals earn extra!
-        val levelStarBonus = if (difficulty.levelNumber >= 2 && !hadWrongAttemptOnCurrentNote) 1 else 0
-        val streakStarBonus = if (newStreak > 0 && newStreak % 5 == 0) 2 else 0
-        val christmasStars = 1 + levelStarBonus + streakStarBonus
-
         return NoteScoreAward(
             basePoints = base,
             speedBonus = speedBonus,
             multiplier = multiplier,
             totalPoints = total,
-            newStreak = newStreak,
-            christmasStarsEarned = christmasStars
+            newStreak = newStreak
         )
     }
 
