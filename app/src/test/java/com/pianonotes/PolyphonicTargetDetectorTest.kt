@@ -152,4 +152,81 @@ class PolyphonicTargetDetectorTest {
             )
         }
     }
+
+    @Test
+    fun strictlyRejectsOctaveUpOctaveDownAndTwelfthHarmonics() {
+        val silence = FloatArray(windowSize) { 0f }
+
+        // 1. Target = Fa3 (53), child plays Fa4 (65, octave UP) -> MUST REJECT!
+        val det1 = PolyphonicTargetDetector(refractoryMs = 100L)
+        det1.onTargetChanged(targetMidi = 53, previousNoteMidi = null, nowMs = 0L)
+        det1.processBuffer(silence, nowMs = 20L, rmsThreshold = 0.042f)
+        det1.processBuffer(silence, nowMs = 60L, rmsThreshold = 0.042f)
+        val fa4Played = synthesizeChord(listOf(65 to 0.28f))
+        for (i in 0 until 10) {
+            assertNull(
+                "Playing Fa4 MUST NEVER validate target Fa3",
+                det1.processBuffer(fa4Played, nowMs = 150L + i * 12L, rmsThreshold = 0.042f)
+            )
+        }
+        // Playing the real Fa3 MUST succeed!
+        val fa3Played = synthesizeChord(listOf(53 to 0.26f))
+        var realFa3Hit: DetectedNote? = null
+        for (i in 0 until 4) {
+            realFa3Hit = det1.processBuffer(fa3Played, nowMs = 350L + i * 12L, rmsThreshold = 0.042f)
+            if (realFa3Hit != null) break
+        }
+        assertNotNull("Real Fa3 should be accepted", realFa3Hit)
+        assertEquals(53, realFa3Hit!!.midiNumber)
+
+        // 2. Target = Fa4 (65), child plays Fa3 (53, octave DOWN) -> MUST REJECT!
+        val det2 = PolyphonicTargetDetector(refractoryMs = 100L)
+        det2.onTargetChanged(targetMidi = 65, previousNoteMidi = 60, nowMs = 0L)
+        det2.processBuffer(silence, nowMs = 20L, rmsThreshold = 0.042f)
+        det2.processBuffer(silence, nowMs = 60L, rmsThreshold = 0.042f)
+        for (i in 0 until 10) {
+            assertNull(
+                "Playing Fa3 MUST NEVER validate target Fa4",
+                det2.processBuffer(fa3Played, nowMs = 150L + i * 12L, rmsThreshold = 0.042f)
+            )
+        }
+
+        // 3. Target = Do4 (60), child plays Do5 (72, octave UP) -> MUST REJECT!
+        val det3 = PolyphonicTargetDetector(refractoryMs = 100L)
+        det3.onTargetChanged(targetMidi = 60, previousNoteMidi = null, nowMs = 0L)
+        det3.processBuffer(silence, nowMs = 20L, rmsThreshold = 0.042f)
+        det3.processBuffer(silence, nowMs = 60L, rmsThreshold = 0.042f)
+        val do5Played = synthesizeChord(listOf(72 to 0.28f))
+        for (i in 0 until 10) {
+            assertNull(
+                "Playing Do5 MUST NEVER validate target Do4",
+                det3.processBuffer(do5Played, nowMs = 150L + i * 12L, rmsThreshold = 0.042f)
+            )
+        }
+
+        // 4. Target = Do3 (48), child plays Sol4 (67, 12th UP) and vice versa -> MUST REJECT!
+        val det4 = PolyphonicTargetDetector(refractoryMs = 100L)
+        det4.onTargetChanged(targetMidi = 48, previousNoteMidi = null, nowMs = 0L)
+        det4.processBuffer(silence, nowMs = 20L, rmsThreshold = 0.042f)
+        det4.processBuffer(silence, nowMs = 60L, rmsThreshold = 0.042f)
+        val sol4Played = synthesizeChord(listOf(67 to 0.28f))
+        for (i in 0 until 10) {
+            assertNull(
+                "Playing Sol4 MUST NEVER validate target Do3",
+                det4.processBuffer(sol4Played, nowMs = 150L + i * 12L, rmsThreshold = 0.042f)
+            )
+        }
+
+        val det5 = PolyphonicTargetDetector(refractoryMs = 100L)
+        det5.onTargetChanged(targetMidi = 67, previousNoteMidi = null, nowMs = 0L)
+        det5.processBuffer(silence, nowMs = 20L, rmsThreshold = 0.042f)
+        det5.processBuffer(silence, nowMs = 60L, rmsThreshold = 0.042f)
+        val do3Played = synthesizeChord(listOf(48 to 0.28f))
+        for (i in 0 until 10) {
+            assertNull(
+                "Playing Do3 MUST NEVER validate target Sol4",
+                det5.processBuffer(do3Played, nowMs = 150L + i * 12L, rmsThreshold = 0.042f)
+            )
+        }
+    }
 }

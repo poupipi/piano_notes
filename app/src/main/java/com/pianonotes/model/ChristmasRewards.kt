@@ -169,37 +169,37 @@ object ChristmasRewards {
             treeXFraction = 0.30f,
             treeYFraction = 0.87f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "13 notes de suite : 1er cadeau au pied du sapin !"
+            descriptionFr = "13 notes de suite : 1er cadeau rouge au pied du sapin !"
         ),
         ChristmasOrnament(
             id = "gift_right",
-            titleFr = "Cadeau Surprise",
+            titleFr = "Cadeau Bleu",
             emoji = "🎁",
             requiredStreak = 14,
             treeXFraction = 0.69f,
             treeYFraction = 0.87f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "14 notes de suite : un 2e paquet brillant !"
+            descriptionFr = "14 notes de suite : un 2e cadeau au ruban argent !"
         ),
         ChristmasOrnament(
-            id = "teddy_bear",
-            titleFr = "Ourson en Peluche",
-            emoji = "🧸",
+            id = "gift_green",
+            titleFr = "Cadeau Émeraude",
+            emoji = "🎁",
             requiredStreak = 15,
             treeXFraction = 0.19f,
             treeYFraction = 0.88f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "15 notes de suite : un doudou sous le sapin !"
+            descriptionFr = "15 notes de suite : un grand paquet vert sous le sapin !"
         ),
         ChristmasOrnament(
-            id = "toy_train",
-            titleFr = "Petit Train de Noël",
-            emoji = "🚂",
+            id = "gift_gold",
+            titleFr = "Cadeau Doré",
+            emoji = "🎁",
             requiredStreak = 16,
             treeXFraction = 0.81f,
             treeYFraction = 0.88f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "16 notes de suite : tchou-tchou autour du sapin !"
+            descriptionFr = "16 notes de suite : un paquet d'or au pied du sapin !"
         ),
         ChristmasOrnament(
             id = "snowman",
@@ -209,85 +209,85 @@ object ChristmasRewards {
             treeXFraction = 0.10f,
             treeYFraction = 0.77f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "17 notes de suite : il t'applaudit dans la neige !"
+            descriptionFr = "17 notes de suite : il t'applaudit à côté du sapin !"
         ),
 
         // --- Step 18: Santa's Sleigh ---
         ChristmasOrnament(
             id = "santa_sleigh",
-            titleFr = "Traîneau de Noël",
+            titleFr = "Grand Traîneau",
             emoji = "🛷",
             requiredStreak = 18,
-            treeXFraction = 0.16f,
-            treeYFraction = 0.42f,
+            treeXFraction = 0.55f,
+            treeYFraction = 0.55f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "18 notes de suite : le traîneau magique arrive !"
+            descriptionFr = "18 notes de suite : le grand traîneau rouge et or arrive !"
         ),
 
-        // --- Steps 19..22: The 4 Reindeer ---
+        // --- Steps 19..22: The 4 Reindeer hitched to the sleigh ---
         ChristmasOrnament(
             id = "reindeer_1",
             titleFr = "Renne Éclair",
             emoji = "🦌",
             requiredStreak = 19,
-            treeXFraction = 0.77f,
-            treeYFraction = 0.56f,
+            treeXFraction = 0.72f,
+            treeYFraction = 0.55f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "19 notes de suite : 1er renne dans le ciel !"
+            descriptionFr = "19 notes de suite : 1er renne attelé au traîneau !"
         ),
         ChristmasOrnament(
             id = "reindeer_2",
             titleFr = "Renne Comète",
             emoji = "🦌",
             requiredStreak = 20,
-            treeXFraction = 0.87f,
-            treeYFraction = 0.46f,
+            treeXFraction = 0.79f,
+            treeYFraction = 0.50f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "20 notes de suite : 2e renne en plein vol !"
+            descriptionFr = "20 notes de suite : 2e renne attelé aux rênes d'or !"
         ),
         ChristmasOrnament(
             id = "reindeer_3",
             titleFr = "Renne Tonnerre",
             emoji = "🦌",
             requiredStreak = 21,
-            treeXFraction = 0.78f,
-            treeYFraction = 0.33f,
+            treeXFraction = 0.86f,
+            treeYFraction = 0.44f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "21 notes de suite : 3e renne prêt à décoller !"
+            descriptionFr = "21 notes de suite : 3e renne dans l'attelage !"
         ),
         ChristmasOrnament(
             id = "reindeer_rudolph",
-            titleFr = "Rudolphe le Renne",
+            titleFr = "Rudolphe au Nez Rouge",
             emoji = "🦌",
             requiredStreak = 22,
-            treeXFraction = 0.89f,
-            treeYFraction = 0.24f,
+            treeXFraction = 0.93f,
+            treeYFraction = 0.37f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "22 notes de suite : Rudolphe guide le traîneau !"
+            descriptionFr = "22 notes de suite : Rudolphe guide tout l'attelage !"
         ),
 
-        // --- Step 23: Christmas Elf ---
+        // --- Step 23: Christmas Elf inside the sleigh ---
         ChristmasOrnament(
             id = "music_elf",
-            titleFr = "Lutin Musicien",
+            titleFr = "Lutin dans le Traîneau",
             emoji = "🧝",
             requiredStreak = 23,
-            treeXFraction = 0.25f,
-            treeYFraction = 0.55f,
+            treeXFraction = 0.52f,
+            treeYFraction = 0.52f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "23 notes de suite : le lutin prépare la hotte !"
+            descriptionFr = "23 notes de suite : le lutin monte dans le traîneau !"
         ),
 
-        // --- Step 24: GRAND FINALE — Santa Claus! ---
+        // --- Step 24: GRAND FINALE — Santa Claus inside the sleigh! ---
         ChristmasOrnament(
             id = "santa_claus",
             titleFr = "Le Père Noël !",
             emoji = "🎅",
             requiredStreak = 24,
-            treeXFraction = 0.16f,
-            treeYFraction = 0.24f,
+            treeXFraction = 0.58f,
+            treeYFraction = 0.50f,
             zone = OrnamentZone.IN_SCENE,
-            descriptionFr = "24 notes de suite : Ho Ho Ho ! Le Père Noël est là !"
+            descriptionFr = "24 notes de suite : le Père Noël tient les rênes !"
         )
     )
 
