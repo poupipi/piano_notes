@@ -11,28 +11,37 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 
+data class AudioAnalysisFrame(
+    val pitchFrame: PitchFrame,
+    val samples4096: FloatArray?
+)
+
 /**
  * Captures real-time mono PCM audio from the smartphone microphone and emits overlapping
- * YIN [PitchFrame]s (~86 frames/sec at 44.1 kHz with hop size 512).
+ * [AudioAnalysisFrame]s (~86 frames/sec at 44.1 kHz with hop size 512):
+ * - YIN pitch analysis on the latest 2048 samples (~46 ms) for fast monophonic detection.
+ * - Full 4096-sample buffer (~93 ms) for high-resolution polyphonic Goertzel legato detection.
  */
 class MicrophoneEngine(
     private val sampleRate: Int = 44100,
-    private val windowSize: Int = 2048,
+    private val yinWindowSize: Int = 2048,
+    private val polyWindowSize: Int = 4096,
     private val hopSize: Int = 512
 ) {
     @SuppressLint("MissingPermission")
-    fun pitchFrames(rmsThresholdProvider: () -> Float): Flow<PitchFrame> = flow {
+    fun analysisFrames(rmsThresholdProvider: () -> Float): Flow<AudioAnalysisFrame> = flow {
         val channelConfig = AudioFormat.CHANNEL_IN_MONO
         val audioFormat = AudioFormat.ENCODING_PCM_16BIT
         val minBufBytes = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
-        val bufferBytes = maxOf(minBufBytes * 2, windowSize * 2 * 2)
+        val bufferBytes = maxOf(minBufBytes * 2, polyWindowSize * 2 * 2)
 
         val audioRecord = createAudioRecord(channelConfig, audioFormat, bufferBytes)
             ?: throw IllegalStateException("Impossible d'initialiser le microphone.")
 
         val detector = YinPitchDetector(sampleRate = sampleRate)
         val readBuffer = ShortArray(hopSize)
-        val ringBuffer = FloatArray(windowSize)
+        val ringBuffer = FloatArray(polyWindowSize)
+        val yinSlice = FloatArray(yinWindowSize)
         var filled = 0
 
         try {
@@ -41,27 +50,35 @@ class MicrophoneEngine(
                 val read = audioRecord.read(readBuffer, 0, hopSize)
                 if (read <= 0) continue
 
-                if (read >= windowSize) {
-                    val start = read - windowSize
-                    for (i in 0 until windowSize) {
+                if (read >= polyWindowSize) {
+                    val start = read - polyWindowSize
+                    for (i in 0 until polyWindowSize) {
                         ringBuffer[i] = readBuffer[start + i] / 32768f
                     }
-                    filled = windowSize
+                    filled = polyWindowSize
                 } else {
-                    System.arraycopy(ringBuffer, read, ringBuffer, 0, windowSize - read)
-                    val dstStart = windowSize - read
+                    System.arraycopy(ringBuffer, read, ringBuffer, 0, polyWindowSize - read)
+                    val dstStart = polyWindowSize - read
                     for (i in 0 until read) {
                         ringBuffer[dstStart + i] = readBuffer[i] / 32768f
                     }
-                    filled = (filled + read).coerceAtMost(windowSize)
+                    filled = (filled + read).coerceAtMost(polyWindowSize)
                 }
 
-                if (filled >= windowSize) {
+                if (filled >= yinWindowSize) {
+                    System.arraycopy(
+                        ringBuffer,
+                        polyWindowSize - yinWindowSize,
+                        yinSlice,
+                        0,
+                        yinWindowSize
+                    )
                     val frame = detector.detect(
-                        samples = ringBuffer,
+                        samples = yinSlice,
                         minRmsThreshold = rmsThresholdProvider()
                     )
-                    emit(frame)
+                    val polyCopy = if (filled >= polyWindowSize) ringBuffer.copyOf() else null
+                    emit(AudioAnalysisFrame(pitchFrame = frame, samples4096 = polyCopy))
                 }
             }
         } finally {

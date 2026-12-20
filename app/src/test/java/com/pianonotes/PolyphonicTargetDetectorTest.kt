@@ -1,0 +1,155 @@
+package com.pianonotes
+
+import com.pianonotes.audio.PolyphonicTargetDetector
+import com.pianonotes.model.DetectedNote
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.random.Random
+
+class PolyphonicTargetDetectorTest {
+
+    private val sampleRate = 44100
+    private val windowSize = 4096
+
+    private fun midiFreq(midi: Int): Double = 440.0 * 2.0.pow((midi - 69) / 12.0)
+
+    private fun synthesizeChord(
+        notesWithAmplitudes: List<Pair<Int, Float>>,
+        noiseAmplitude: Float = 0f
+    ): FloatArray {
+        val rng = Random(99)
+        val harmonics = doubleArrayOf(1.0, 0.55, 0.30, 0.18, 0.09)
+        return FloatArray(windowSize) { i ->
+            val t = i.toDouble() / sampleRate.toDouble()
+            var sum = 0.0
+            for ((midi, amp) in notesWithAmplitudes) {
+                val f = midiFreq(midi)
+                var noteVal = 0.0
+                for (h in harmonics.indices) {
+                    noteVal += harmonics[h] * sin(2.0 * PI * f * (h + 1) * t)
+                }
+                sum += (noteVal / 2.12) * amp
+            }
+            if (noiseAmplitude > 0f) {
+                sum += (rng.nextFloat() * 2f - 1f) * noiseAmplitude
+            }
+            sum.toFloat()
+        }
+    }
+
+    @Test
+    fun detectsSemitoneLegatoOverlapMi4HeldWhileFa4Struck() {
+        val detector = PolyphonicTargetDetector(refractoryMs = 100L)
+        val mi4 = 64
+        val fa4 = 65
+        detector.onTargetChanged(targetMidi = fa4, previousNoteMidi = mi4, nowMs = 0L)
+
+        // Baseline while only Mi4 is still held
+        val onlyMi4 = synthesizeChord(listOf(mi4 to 0.25f))
+        assertNull(detector.processBuffer(onlyMi4, nowMs = 20L, rmsThreshold = 0.042f))
+        assertNull(detector.processBuffer(onlyMi4, nowMs = 60L, rmsThreshold = 0.042f))
+        // After refractory, holding Mi4 alone must NOT trigger Fa4
+        for (i in 0 until 6) {
+            assertNull(detector.processBuffer(onlyMi4, nowMs = 130L + i * 12L, rmsThreshold = 0.042f))
+        }
+
+        // Now child plays Fa4 WHILE STILL HOLDING Mi4 (full semitone legato overlap!)
+        val mi4PlusFa4 = synthesizeChord(listOf(mi4 to 0.20f, fa4 to 0.24f))
+        var hit: DetectedNote? = null
+        for (i in 0 until 4) {
+            hit = detector.processBuffer(mi4PlusFa4, nowMs = 250L + i * 12L, rmsThreshold = 0.042f)
+            if (hit != null) break
+        }
+        assertNotNull("Expected Fa4 to be detected even while Mi4 is still held", hit)
+        assertEquals(fa4, hit!!.midiNumber)
+    }
+
+    @Test
+    fun detectsBassClefSemitoneLegatoOverlapDo3HeldWhileDoSharp3Struck() {
+        val detector = PolyphonicTargetDetector(refractoryMs = 100L)
+        val do3 = 48
+        val doSharp3 = 49
+        detector.onTargetChanged(targetMidi = doSharp3, previousNoteMidi = do3, nowMs = 0L)
+
+        val onlyDo3 = synthesizeChord(listOf(do3 to 0.25f))
+        detector.processBuffer(onlyDo3, nowMs = 20L, rmsThreshold = 0.042f)
+        detector.processBuffer(onlyDo3, nowMs = 60L, rmsThreshold = 0.042f)
+        for (i in 0 until 5) {
+            assertNull(detector.processBuffer(onlyDo3, nowMs = 140L + i * 12L, rmsThreshold = 0.042f))
+        }
+
+        val overlap = synthesizeChord(listOf(do3 to 0.20f, doSharp3 to 0.25f))
+        var hit: DetectedNote? = null
+        for (i in 0 until 4) {
+            hit = detector.processBuffer(overlap, nowMs = 260L + i * 12L, rmsThreshold = 0.042f)
+            if (hit != null) break
+        }
+        assertNotNull("Expected Do#3 to be detected even while Do3 is held", hit)
+        assertEquals(doSharp3, hit!!.midiNumber)
+    }
+
+    @Test
+    fun handlesOctaveOverlapDo4HeldToDo5WithoutFalseTriggerThenDetectsDo5Strike() {
+        val detector = PolyphonicTargetDetector(refractoryMs = 100L)
+        val do4 = 60
+        val do5 = 72
+        detector.onTargetChanged(targetMidi = do5, previousNoteMidi = do4, nowMs = 0L)
+
+        // Do4 ringing alone has a strong 2nd harmonic at Do5 — baseline must suppress it!
+        val onlyDo4 = synthesizeChord(listOf(do4 to 0.26f))
+        detector.processBuffer(onlyDo4, nowMs = 20L, rmsThreshold = 0.042f)
+        detector.processBuffer(onlyDo4, nowMs = 60L, rmsThreshold = 0.042f)
+        for (i in 0 until 8) {
+            assertNull(
+                "Held Do4 overtone must NOT prematurely trigger Do5",
+                detector.processBuffer(onlyDo4, nowMs = 130L + i * 12L, rmsThreshold = 0.042f)
+            )
+        }
+
+        // Now child strikes Do5 while Do4 is STILL ringing -> must trigger Do5!
+        val do4PlusDo5 = synthesizeChord(listOf(do4 to 0.16f, do5 to 0.30f))
+        var hit: DetectedNote? = null
+        for (i in 0 until 4) {
+            hit = detector.processBuffer(do4PlusDo5, nowMs = 300L + i * 12L, rmsThreshold = 0.042f)
+            if (hit != null) break
+        }
+        assertNotNull("Striking Do5 while Do4 is held should be detected", hit)
+        assertEquals(do5, hit!!.midiNumber)
+    }
+
+    @Test
+    fun rejectsWrongAdjacentKeyDuringLegatoOverlapAndRejectsWhiteNoise() {
+        val detector = PolyphonicTargetDetector(refractoryMs = 100L)
+        val do4 = 60
+        val re4 = 62
+        val mi4 = 64
+        detector.onTargetChanged(targetMidi = mi4, previousNoteMidi = do4, nowMs = 0L)
+
+        val onlyDo4 = synthesizeChord(listOf(do4 to 0.25f))
+        detector.processBuffer(onlyDo4, nowMs = 20L, rmsThreshold = 0.042f)
+        detector.processBuffer(onlyDo4, nowMs = 60L, rmsThreshold = 0.042f)
+
+        // Child holds Do4 and mistakenly plays Re4 instead of Mi4 -> must NOT trigger Mi4
+        val wrongOverlap = synthesizeChord(listOf(do4 to 0.20f, re4 to 0.25f))
+        for (i in 0 until 8) {
+            assertNull(
+                "Wrong overlapping key Re4 must never trigger target Mi4",
+                detector.processBuffer(wrongOverlap, nowMs = 140L + i * 12L, rmsThreshold = 0.042f)
+            )
+        }
+
+        // Loud broadband white noise must NOT trigger Mi4
+        val noise = synthesizeChord(emptyList(), noiseAmplitude = 0.25f)
+        for (i in 0 until 8) {
+            assertNull(
+                "Broadband noise must never trigger target Mi4",
+                detector.processBuffer(noise, nowMs = 300L + i * 12L, rmsThreshold = 0.042f)
+            )
+        }
+    }
+}

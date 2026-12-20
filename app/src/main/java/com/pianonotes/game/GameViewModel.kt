@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pianonotes.audio.MicrophoneEngine
 import com.pianonotes.audio.NoteStabilizer
+import com.pianonotes.audio.PolyphonicTargetDetector
 import com.pianonotes.data.PreferencesStore
 import com.pianonotes.data.UserSettings
 import com.pianonotes.model.ChristmasOrnament
@@ -96,6 +97,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private val microphoneEngine = MicrophoneEngine()
     private val noteGenerator = NoteGenerator()
     private val stabilizer = NoteStabilizer()
+    private val polyphonicDetector = PolyphonicTargetDetector(refractoryMs = 120L)
 
     private val _screen = MutableStateFlow<AppScreen>(AppScreen.Home)
     val screen: StateFlow<AppScreen> = _screen.asStateFlow()
@@ -147,6 +149,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         stopAudioAndTimers()
         noteGenerator.reset(difficulty)
         stabilizer.reset()
+        polyphonicDetector.reset()
         reactionTimesMs.clear()
         hadWrongAttemptOnCurrentNote = false
 
@@ -154,6 +157,11 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         val now = SystemClock.elapsedRealtime()
         sessionStartMs = now
         noteShownAtMs = now
+        polyphonicDetector.onTargetChanged(
+            targetMidi = firstNote.midiNumber,
+            previousNoteMidi = null,
+            nowMs = now
+        )
 
         // Continue decorating the current tree across sessions unless it was already completed (12/12)
         val initialDecorations = _settings.value.currentTreeDecorations.let { saved ->
@@ -230,13 +238,14 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun startGameAudio() {
         audioJob = viewModelScope.launch {
-            microphoneEngine.pitchFrames { _settings.value.micSensitivityRms }
+            microphoneEngine.analysisFrames { _settings.value.micSensitivityRms }
                 .catch { err ->
                     _gameState.update {
                         it.copy(audioError = err.message ?: "Erreur microphone")
                     }
                 }
-                .collect { frame ->
+                .collect { analysis ->
+                    val frame = analysis.pitchFrame
                     val normalizedLevel = (frame.rms / 0.15f).coerceIn(0f, 1f)
                     _gameState.update { it.copy(micLevel = normalizedLevel) }
 
@@ -244,11 +253,28 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     if (currentState.isTransitioning) return@collect
 
                     val now = SystemClock.elapsedRealtime()
+                    val threshold = _settings.value.micSensitivityRms
+
+                    // Path A: Polyphonic Goertzel detector catches the target note EVEN during
+                    // legato overlap while the child's finger is still holding the previous key!
+                    val polyHit = analysis.samples4096?.let { buf ->
+                        polyphonicDetector.processBuffer(
+                            samples = buf,
+                            nowMs = now,
+                            rmsThreshold = threshold
+                        )
+                    }
+                    if (polyHit != null) {
+                        handleDetectedNoteInGame(polyHit, now)
+                        return@collect
+                    }
+
+                    // Path B: Monophonic YIN + NoteStabilizer (handles both target hits and strict wrong notes)
                     val validRange = validMidiRangeFor(currentState.difficulty)
                     val detected = stabilizer.processFrame(
                         frame = frame,
                         nowMs = now,
-                        rmsThreshold = _settings.value.micSensitivityRms,
+                        rmsThreshold = threshold,
                         targetMidi = currentState.targetNote.midiNumber,
                         validMidiRange = validRange
                     ) ?: return@collect
@@ -323,15 +349,22 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             }
 
             val sprintTarget = state.mode.targetNoteCount
+            val previousHitMidi = target.midiNumber
             transitionJob?.cancel()
             transitionJob = viewModelScope.launch {
-                delay(340L)
+                delay(280L)
                 if (sprintTarget != null && newCorrectCount >= sprintTarget) {
                     concludeSession()
                 } else {
                     hadWrongAttemptOnCurrentNote = false
                     val nextTarget = noteGenerator.nextNote()
-                    noteShownAtMs = SystemClock.elapsedRealtime()
+                    val nextNow = SystemClock.elapsedRealtime()
+                    noteShownAtMs = nextNow
+                    polyphonicDetector.onTargetChanged(
+                        targetMidi = nextTarget.midiNumber,
+                        previousNoteMidi = previousHitMidi,
+                        nowMs = nextNow
+                    )
                     _gameState.update {
                         it.copy(
                             targetNote = nextTarget,
@@ -448,13 +481,14 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun startCalibrationAudio() {
         audioJob = viewModelScope.launch {
-            microphoneEngine.pitchFrames { _settings.value.micSensitivityRms }
+            microphoneEngine.analysisFrames { _settings.value.micSensitivityRms }
                 .catch { err ->
                     _calibrationState.update {
                         it.copy(audioError = err.message ?: "Erreur microphone")
                     }
                 }
-                .collect { frame ->
+                .collect { analysis ->
+                    val frame = analysis.pitchFrame
                     val normalized = (frame.rms / 0.18f).coerceIn(0f, 1f)
                     val note = if (frame.frequencyHz != null &&
                         frame.confidence >= 0.88f &&
