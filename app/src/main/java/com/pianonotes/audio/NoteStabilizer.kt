@@ -5,7 +5,8 @@ import kotlin.math.abs
 
 /**
  * Turns raw pitch frames into clean, debounced piano note events while aggressively
- * rejecting ambient room noise, human speech, footsteps, knocks, and appliance hums.
+ * rejecting ambient room noise, human speech, knocks, held previous keys, and decaying
+ * piano overtones.
  *
  * Piano-specific robustness safeguards:
  * 1. Adaptive ambient noise floor: tracks background room level and requires piano notes
@@ -13,11 +14,13 @@ import kotlin.math.abs
  * 2. Asymmetric strictness:
  *    - Target note: fast & responsive (4 stable frames ~46 ms, confidence >= 0.86)
  *    - Wrong note: extra strict (6 stable frames ~70 ms, confidence >= 0.92, louder RMS,
- *      tight pitch stability <= 14 cents spread, and inside valid piano range) so ambient
- *      noise never unfairly resets the Christmas tree!
- * 3. Pitch-jitter rejection: human speech/singing drifts in pitch across frames, whereas
- *    a struck piano string stays rock-steady within a few cents.
- * 4. Sustain suppression & re-strike detection: decaying tails never cause duplicate hits.
+ *      tight pitch stability <= 14 cents spread, and inside valid piano range).
+ * 3. Held previous-key protection:
+ *    - After a correct hit on [previousCorrectMidi], both [previousCorrectMidi] AND its
+ *      ringing 2nd-harmonic octave ([previousCorrectMidi + 12], unless it equals [targetMidi])
+ *      are ignored until the key has been genuinely silent for [releaseSilentFrames]
+ *      consecutive frames (~185 ms) — preventing finger-hold & string-beating false resets!
+ * 4. Pitch-jitter rejection: rejects drifting vocal pitch while accepting steady piano strings.
  */
 class NoteStabilizer(
     private val targetStableFrames: Int = 4,
@@ -28,7 +31,8 @@ class NoteStabilizer(
     private val wrongNoteMaxJitterCents: Float = 14f,
     private val targetMinConfidence: Float = 0.86f,
     private val wrongNoteMinConfidence: Float = 0.92f,
-    private val refractoryMs: Long = 340L
+    private val refractoryMs: Long = 340L,
+    private val releaseSilentFrames: Int = 16
 ) {
     private var candidateMidi: Int? = null
     private var candidateFrames: Int = 0
@@ -38,7 +42,12 @@ class NoteStabilizer(
     private var activeHeldMidi: Int? = null
     private var heldPeakRms: Float = 0f
     private var minRmsSinceLastTrigger: Float = Float.MAX_VALUE
+    private var consecutiveSilentFrames: Int = 0
     private var lastFrameRms: Float = 0f
+
+    // Extra guard for the immediately preceding correct key (held finger + decaying octave overtone)
+    private var previousCorrectMidi: Int? = null
+    private var previousCorrectSilentFrames: Int = 0
 
     private var noiseFloorRms: Float = 0.012f
     private var refractoryUntilMs: Long = 0L
@@ -47,27 +56,31 @@ class NoteStabilizer(
         get() = noiseFloorRms
 
     fun reset() {
-        candidateMidi = null
-        candidateFrames = 0
-        candidateMinCents = Float.MAX_VALUE
-        candidateMaxCents = -Float.MAX_VALUE
+        clearCandidate()
         activeHeldMidi = null
         heldPeakRms = 0f
         minRmsSinceLastTrigger = Float.MAX_VALUE
+        consecutiveSilentFrames = 0
         lastFrameRms = 0f
+        previousCorrectMidi = null
+        previousCorrectSilentFrames = 0
         noiseFloorRms = 0.012f
         refractoryUntilMs = 0L
     }
 
     /**
-     * Call immediately after the target note advances (on a correct hit) so the decaying
-     * sustain of the previous key does not register as an error on the new target.
+     * Call immediately after the target note advances (on a correct hit) so the held finger
+     * or decaying sustain (and its octave harmonic) of the previous key cannot register as
+     * a wrong note on the new target.
      */
     fun onTargetAdvanced(previousMidi: Int, nowMs: Long) {
         refractoryUntilMs = nowMs + refractoryMs
         activeHeldMidi = previousMidi
         heldPeakRms = maxOf(heldPeakRms, lastFrameRms)
         minRmsSinceLastTrigger = lastFrameRms
+        consecutiveSilentFrames = 0
+        previousCorrectMidi = previousMidi
+        previousCorrectSilentFrames = 0
         clearCandidate()
     }
 
@@ -93,7 +106,6 @@ class NoteStabilizer(
             frame.confidence < targetMinConfidence ||
             frame.rms < rmsThreshold
         if (looksLikeAmbientNoise) {
-            // Fast drop when room gets quiet, gentle rise on steady ambient hum
             val alpha = if (frame.rms < noiseFloorRms) 0.15f else 0.04f
             noiseFloorRms = (noiseFloorRms * (1f - alpha) + frame.rms * alpha)
                 .coerceIn(0.004f, 0.09f)
@@ -103,15 +115,29 @@ class NoteStabilizer(
 
         if (frame.rms < baseGateRms || frame.frequencyHz == null || frame.confidence < targetMinConfidence) {
             clearCandidate()
-            if (frame.rms < baseGateRms * 0.80f) {
-                activeHeldMidi = null
-                heldPeakRms = 0f
-                minRmsSinceLastTrigger = Float.MAX_VALUE
+            if (frame.rms < baseGateRms * 0.85f) {
+                consecutiveSilentFrames++
+                if (consecutiveSilentFrames >= releaseSilentFrames) {
+                    activeHeldMidi = null
+                    heldPeakRms = 0f
+                    minRmsSinceLastTrigger = Float.MAX_VALUE
+                }
+                if (previousCorrectMidi != null) {
+                    previousCorrectSilentFrames++
+                    if (previousCorrectSilentFrames >= releaseSilentFrames) {
+                        previousCorrectMidi = null
+                        previousCorrectSilentFrames = 0
+                    }
+                }
             } else {
+                consecutiveSilentFrames = 0
                 minRmsSinceLastTrigger = minOf(minRmsSinceLastTrigger, frame.rms)
             }
             return null
         }
+
+        // Active tonal sound above gate — reset silence counters
+        consecutiveSilentFrames = 0
 
         if (nowMs < refractoryUntilMs) {
             minRmsSinceLastTrigger = minOf(minRmsSinceLastTrigger, frame.rms)
@@ -125,6 +151,22 @@ class NoteStabilizer(
 
         val midi = detected.midiNumber
         val isTarget = targetMidi != null && midi == targetMidi
+
+        // Held previous-key guard:
+        // While the previous correct key is still ringing (has not been truly silent for
+        // releaseSilentFrames), ignore BOTH the previous key itself AND its 2nd-harmonic
+        // octave overtone (+12 semitones, unless that octave happens to be the new target).
+        val prevCorrect = previousCorrectMidi
+        if (prevCorrect != null) {
+            val isHeldPrevKey = midi == prevCorrect && !isTarget
+            val isHeldPrevOctaveOvertone = midi == prevCorrect + 12 && !isTarget
+            if (isHeldPrevKey || isHeldPrevOctaveOvertone) {
+                previousCorrectSilentFrames = 0
+                minRmsSinceLastTrigger = minOf(minRmsSinceLastTrigger, frame.rms)
+                clearCandidate()
+                return null
+            }
+        }
 
         // Apply stricter gates for non-target (wrong) notes so ambient noise never resets the tree
         val requiredRms = if (isTarget || targetMidi == null) {
@@ -168,9 +210,10 @@ class NoteStabilizer(
 
         // Handle sustain vs genuine re-strike of the same key
         if (activeHeldMidi == midi) {
-            val decayedEnough = minRmsSinceLastTrigger < heldPeakRms * 0.55f
-            val sharpAttack = frame.rms > minRmsSinceLastTrigger * 1.65f && frame.rms > prevRms * 1.25f
-            if (decayedEnough && sharpAttack) {
+            val decayedEnough = minRmsSinceLastTrigger < heldPeakRms * 0.45f
+            val sharpAttack = frame.rms > minRmsSinceLastTrigger * 1.85f && frame.rms > prevRms * 1.35f
+            if (decayedEnough && sharpAttack && isTarget) {
+                // Only allow mid-sustain re-strike when aiming at the target note itself
                 activeHeldMidi = null
                 clearCandidate()
             } else {
@@ -183,7 +226,6 @@ class NoteStabilizer(
             val nextMinCents = minOf(candidateMinCents, detected.centsOffset)
             val nextMaxCents = maxOf(candidateMaxCents, detected.centsOffset)
             if (nextMaxCents - nextMinCents > maxJitterCents) {
-                // Unstable / drifting pitch (typical of speech or singing) — reset window!
                 candidateMinCents = detected.centsOffset
                 candidateMaxCents = detected.centsOffset
                 candidateFrames = 1
@@ -203,6 +245,11 @@ class NoteStabilizer(
             activeHeldMidi = midi
             heldPeakRms = frame.rms
             minRmsSinceLastTrigger = frame.rms
+            // A different confirmed note press clears the previous-key hold guard
+            if (midi != previousCorrectMidi) {
+                previousCorrectMidi = null
+                previousCorrectSilentFrames = 0
+            }
             clearCandidate()
             return detected
         }

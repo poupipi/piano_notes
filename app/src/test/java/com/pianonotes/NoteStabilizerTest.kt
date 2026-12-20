@@ -12,9 +12,11 @@ import kotlin.math.pow
 class NoteStabilizerTest {
 
     private val do3 = NoteCatalog.bassNaturalNotes.first { it.midiNumber == 48 }
+    private val fa3 = NoteCatalog.bassNaturalNotes.first { it.midiNumber == 53 }
     private val do4 = NoteCatalog.trebleNaturalNotes.first { it.midiNumber == 60 }
     private val re4 = NoteCatalog.trebleNaturalNotes.first { it.midiNumber == 62 }
     private val mi4 = NoteCatalog.trebleNaturalNotes.first { it.midiNumber == 64 }
+    private val fa4 = NoteCatalog.trebleNaturalNotes.first { it.midiNumber == 65 }
     private val sol4 = NoteCatalog.trebleNaturalNotes.first { it.midiNumber == 67 }
     private val la4 = NoteCatalog.trebleNaturalNotes.first { it.midiNumber == 69 }
 
@@ -179,9 +181,56 @@ class NoteStabilizerTest {
     }
 
     @Test
+    fun heldPreviousKeyWithBeatingMicroDipsAndOctaveOvertoneNeverTriggersWrongNote() {
+        val stabilizer = NoteStabilizer(targetStableFrames = 3, refractoryMs = 300L, releaseSilentFrames = 16)
+        val fa3Hit = PitchFrame(frequencyHz = fa3.frequencyHz, confidence = 0.97f, rms = 0.22f)
+
+        // Child hits Fa3 cleanly
+        stabilizer.processFrame(fa3Hit, nowMs = 0L, rmsThreshold = 0.042f, targetMidi = fa3.midiNumber)
+        stabilizer.processFrame(fa3Hit, nowMs = 12L, rmsThreshold = 0.042f, targetMidi = fa3.midiNumber)
+        val hit = stabilizer.processFrame(fa3Hit, nowMs = 24L, rmsThreshold = 0.042f, targetMidi = fa3.midiNumber)
+        assertEquals(fa3.midiNumber, hit?.midiNumber)
+
+        // Target advances to Sol4, child STILL holds finger on Fa3 for ~2 seconds with string beating + micro-dips
+        stabilizer.onTargetAdvanced(fa3.midiNumber, nowMs = 24L)
+        var t = 350L
+        val beatingPattern = floatArrayOf(0.14f, 0.09f, 0.03f, 0.03f, 0.13f, 0.16f, 0.08f, 0.12f)
+        repeat(15) {
+            for (rms in beatingPattern) {
+                val frame = PitchFrame(frequencyHz = fa3.frequencyHz, confidence = 0.97f, rms = rms)
+                assertNull(
+                    "Held previous key Fa3 with beating/dips must NEVER trigger a wrong note",
+                    stabilizer.processFrame(frame, nowMs = t, rmsThreshold = 0.042f, targetMidi = sol4.midiNumber)
+                )
+                t += 12L
+            }
+        }
+
+        // Decaying Fa3 shifts to its 2nd harmonic (Fa4 = fa3 + 12) while still held
+        val fa4Overtone = PitchFrame(frequencyHz = fa4.frequencyHz, confidence = 0.96f, rms = 0.10f)
+        repeat(12) {
+            assertNull(
+                "2nd harmonic overtone of held previous key must NOT trigger wrong note",
+                stabilizer.processFrame(fa4Overtone, nowMs = t, rmsThreshold = 0.042f, targetMidi = sol4.midiNumber)
+            )
+            t += 12L
+        }
+
+        // Child now lifts finger and plays the real target Sol4 -> accepted immediately!
+        val sol4Frame = PitchFrame(frequencyHz = sol4.frequencyHz, confidence = 0.97f, rms = 0.18f)
+        var nextHit = null as com.pianonotes.model.DetectedNote?
+        repeat(3) {
+            nextHit = stabilizer.processFrame(sol4Frame, nowMs = t, rmsThreshold = 0.042f, targetMidi = sol4.midiNumber)
+            t += 12L
+        }
+        assertNotNull("Next target Sol4 must still be accepted immediately", nextHit)
+        assertEquals(sol4.midiNumber, nextHit!!.midiNumber)
+    }
+
+    @Test
     fun detectsFreshRestrikeOfSameKeyAfterDecay() {
         val stabilizer = NoteStabilizer(targetStableFrames = 2, refractoryMs = 200L)
-        val la4Strong = PitchFrame(frequencyHz = la4.frequencyHz, confidence = 0.96f, rms = 0.22f)
+        val la4Strong = PitchFrame(frequencyHz = la4.frequencyHz, confidence = 0.96f, rms = 0.24f)
 
         stabilizer.processFrame(la4Strong, nowMs = 0L, rmsThreshold = 0.042f, targetMidi = la4.midiNumber)
         val first = stabilizer.processFrame(la4Strong, nowMs = 15L, rmsThreshold = 0.042f, targetMidi = la4.midiNumber)
@@ -190,7 +239,7 @@ class NoteStabilizerTest {
         val la4Decayed = PitchFrame(frequencyHz = la4.frequencyHz, confidence = 0.93f, rms = 0.08f)
         assertNull(stabilizer.processFrame(la4Decayed, nowMs = 300L, rmsThreshold = 0.042f, targetMidi = la4.midiNumber))
 
-        val la4Restrike = PitchFrame(frequencyHz = la4.frequencyHz, confidence = 0.96f, rms = 0.22f)
+        val la4Restrike = PitchFrame(frequencyHz = la4.frequencyHz, confidence = 0.96f, rms = 0.24f)
         assertNull(stabilizer.processFrame(la4Restrike, nowMs = 320L, rmsThreshold = 0.042f, targetMidi = la4.midiNumber))
         val second = stabilizer.processFrame(la4Restrike, nowMs = 335L, rmsThreshold = 0.042f, targetMidi = la4.midiNumber)
         assertEquals(la4.midiNumber, second?.midiNumber)
