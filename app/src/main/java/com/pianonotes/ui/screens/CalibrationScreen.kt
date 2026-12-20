@@ -139,7 +139,7 @@ fun CalibrationScreen(
                     MusicStaff(
                         note = note?.calibrationStaffNote,
                         highlight = if (state.isInPlayableRange) StaffNoteHighlight.CORRECT else StaffNoteHighlight.NORMAL,
-                        height = 185.dp
+                        height = 240.dp
                     )
                 }
             }

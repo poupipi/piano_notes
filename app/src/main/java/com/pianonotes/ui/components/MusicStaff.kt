@@ -39,19 +39,20 @@ enum class StaffNoteHighlight {
 }
 
 /**
- * Vector musical staff supporting both Treble Clef (Clé de sol) and Bass Clef (Clé de fa),
- * upper & lower ledger lines (Do4 in both clefs), sharp (♯) and flat (♭) accidentals,
- * standard engraving stem direction, and festive Christmas hit sparkles.
+ * Vector Piano Grand Staff always displaying BOTH staves simultaneously:
+ * - Upper staff: Treble Clef (Clé de sol) for C4..C5
+ * - Lower staff: Bass Clef (Clé de fa) for C3..C4
+ * Connected on the left by a piano brace and continuous barlines, with upper/lower
+ * ledger lines (Middle C in both clefs), sharps (♯) and flats (♭), standard engraving
+ * stem direction, and festive Christmas sparkles on hit.
  */
 @Composable
 fun MusicStaff(
     note: StaffNote?,
-    defaultClef: Clef = Clef.TREBLE,
     highlight: StaffNoteHighlight = StaffNoteHighlight.NORMAL,
     modifier: Modifier = Modifier,
-    height: Dp = 225.dp
+    height: Dp = 270.dp
 ) {
-    val activeClef = note?.clef ?: defaultClef
     val targetColor = when (highlight) {
         StaffNoteHighlight.NORMAL -> SlateDark
         StaffNoteHighlight.CORRECT -> PineGreen
@@ -72,23 +73,47 @@ fun MusicStaff(
             .fillMaxWidth()
             .height(height)
     ) {
-        val horizontalPadding = size.width * 0.055f
-        val staffLeft = horizontalPadding
-        val staffRight = size.width - horizontalPadding
+        // Reserve room on the left for the curved piano brace
+        val bracePadding = size.width * 0.085f
+        val rightPadding = size.width * 0.045f
+        val staffLeft = bracePadding
+        val staffRight = size.width - rightPadding
 
-        // Generous space above (treble clef peak + bass clef Do4 ledger line) and below (treble Do4 ledger line)
-        val lineSpacing = (size.height / 9.2f).coerceIn(17f, 42f)
-        val topLineY = size.height * 0.30f
-        val bottomLineY = topLineY + 4f * lineSpacing
-        val solLineY = bottomLineY - lineSpacing // 2nd line from bottom (Treble G4)
-        val faLineY = topLineY + lineSpacing     // 4th line from bottom (Bass F3)
+        // Total vertical layout = 14.8 * S:
+        //   1.65S top margin + 4S treble + 3.5S inter-staff gap (clean room for both C4 ledger lines!)
+        //   + 4S bass + 1.65S bottom margin
+        val lineSpacing = (size.height / 14.8f).coerceIn(12f, 34f)
+        val trebleTopY = lineSpacing * 1.65f
+        val trebleBottomY = trebleTopY + 4f * lineSpacing
+        val trebleSolY = trebleBottomY - lineSpacing // 2nd line from bottom (Sol4)
 
-        val staffLineStroke = (lineSpacing * 0.085f).coerceAtLeast(2.2f)
+        val interStaffGap = lineSpacing * 3.5f
+        val bassTopY = trebleBottomY + interStaffGap
+        val bassBottomY = bassTopY + 4f * lineSpacing
+        val bassFaY = bassTopY + lineSpacing // 4th line from bottom (Fa3)
+
+        val staffLineStroke = (lineSpacing * 0.095f).coerceAtLeast(1.8f)
         val staffLineColor = Color(0xFF334155)
 
-        // Draw 5 horizontal staff lines
+        // Subtle highlight behind the active staff so young learners notice immediately which hand plays
+        if (note != null) {
+            val activeTop = if (note.clef == Clef.TREBLE) trebleTopY - lineSpacing * 0.6f else bassTopY - lineSpacing * 0.6f
+            val activeHeight = 5.2f * lineSpacing
+            val tint = if (note.clef == Clef.TREBLE) {
+                ChristmasRed.copy(alpha = 0.045f)
+            } else {
+                Color(0xFF1D4ED8).copy(alpha = 0.045f)
+            }
+            drawRect(
+                color = tint,
+                topLeft = Offset(staffLeft, activeTop),
+                size = Size(staffRight - staffLeft, activeHeight)
+            )
+        }
+
+        // Draw 5 lines of Upper (Treble) Staff
         for (i in 0 until 5) {
-            val y = topLineY + i * lineSpacing
+            val y = trebleTopY + i * lineSpacing
             drawLine(
                 color = staffLineColor,
                 start = Offset(staffLeft, y),
@@ -98,63 +123,83 @@ fun MusicStaff(
             )
         }
 
-        // Draw vertical barlines at start & end
-        drawLine(
-            color = staffLineColor,
-            start = Offset(staffLeft, topLineY),
-            end = Offset(staffLeft, bottomLineY),
-            strokeWidth = staffLineStroke * 1.4f
-        )
-        drawLine(
-            color = staffLineColor,
-            start = Offset(staffRight, topLineY),
-            end = Offset(staffRight, bottomLineY),
-            strokeWidth = staffLineStroke * 1.4f
-        )
-
-        // Draw Clef (Treble or Bass)
-        val clefCenterX = staffLeft + lineSpacing * 1.75f
-        val clefColor = if (activeClef == Clef.TREBLE) ChristmasRed else Color(0xFF1D4ED8)
-        when (activeClef) {
-            Clef.TREBLE -> drawTrebleClef(
-                centerX = clefCenterX,
-                solLineY = solLineY,
-                unit = lineSpacing,
-                color = clefColor
-            )
-            Clef.BASS -> drawBassClef(
-                centerX = clefCenterX,
-                faLineY = faLineY,
-                unit = lineSpacing,
-                color = clefColor
+        // Draw 5 lines of Lower (Bass) Staff
+        for (i in 0 until 5) {
+            val y = bassTopY + i * lineSpacing
+            drawLine(
+                color = staffLineColor,
+                start = Offset(staffLeft, y),
+                end = Offset(staffRight, y),
+                strokeWidth = staffLineStroke,
+                cap = StrokeCap.Round
             )
         }
 
-        // Draw Target Note if present
-        if (note != null) {
-            val noteCenterX = (clefCenterX + lineSpacing * 1.9f + staffRight) / 2f
-            val noteCenterY = bottomLineY - note.staffStep * (lineSpacing / 2f)
+        // Continuous vertical barlines connecting both staves (true piano grand staff)
+        drawLine(
+            color = staffLineColor,
+            start = Offset(staffLeft, trebleTopY),
+            end = Offset(staffLeft, bassBottomY),
+            strokeWidth = staffLineStroke * 1.5f
+        )
+        drawLine(
+            color = staffLineColor,
+            start = Offset(staffRight, trebleTopY),
+            end = Offset(staffRight, bassBottomY),
+            strokeWidth = staffLineStroke * 1.5f
+        )
 
-            // Ledger line below bottom line (Do4 in Treble Clef)
-            if (note.needsBottomLedgerLine) {
+        // Piano Grand Staff curly brace on the left
+        drawPianoBrace(
+            xRight = staffLeft - lineSpacing * 0.35f,
+            topY = trebleTopY,
+            bottomY = bassBottomY,
+            width = (bracePadding * 0.58f).coerceAtLeast(10f),
+            strokeWidth = (lineSpacing * 0.14f).coerceAtLeast(2.4f),
+            color = SlateDark
+        )
+
+        // Draw BOTH clefs simultaneously!
+        val clefCenterX = staffLeft + lineSpacing * 1.75f
+        drawTrebleClef(
+            centerX = clefCenterX,
+            solLineY = trebleSolY,
+            unit = lineSpacing,
+            color = ChristmasRed
+        )
+        drawBassClef(
+            centerX = clefCenterX,
+            faLineY = bassFaY,
+            unit = lineSpacing,
+            color = Color(0xFF1D4ED8)
+        )
+
+        // Draw Target Note on its assigned staff (Treble or Bass)
+        if (note != null) {
+            val noteCenterX = (clefCenterX + lineSpacing * 2.1f + staffRight) / 2f
+            val baseBottomY = if (note.clef == Clef.TREBLE) trebleBottomY else bassBottomY
+            val noteCenterY = baseBottomY - note.staffStep * (lineSpacing / 2f)
+
+            // Ledger line below bottom line of Treble Staff (Do4 in Treble Clef)
+            if (note.clef == Clef.TREBLE && note.needsBottomLedgerLine) {
                 val ledgerHalfWidth = lineSpacing * 1.05f
                 drawLine(
                     color = staffLineColor,
-                    start = Offset(noteCenterX - ledgerHalfWidth, bottomLineY + lineSpacing),
-                    end = Offset(noteCenterX + ledgerHalfWidth, bottomLineY + lineSpacing),
-                    strokeWidth = staffLineStroke * 1.15f,
+                    start = Offset(noteCenterX - ledgerHalfWidth, trebleBottomY + lineSpacing),
+                    end = Offset(noteCenterX + ledgerHalfWidth, trebleBottomY + lineSpacing),
+                    strokeWidth = staffLineStroke * 1.2f,
                     cap = StrokeCap.Round
                 )
             }
 
-            // Ledger line above top line (Do4 in Bass Clef)
-            if (note.needsTopLedgerLine) {
+            // Ledger line above top line of Bass Staff (Do4 in Bass Clef)
+            if (note.clef == Clef.BASS && note.needsTopLedgerLine) {
                 val ledgerHalfWidth = lineSpacing * 1.05f
                 drawLine(
                     color = staffLineColor,
-                    start = Offset(noteCenterX - ledgerHalfWidth, topLineY - lineSpacing),
-                    end = Offset(noteCenterX + ledgerHalfWidth, topLineY - lineSpacing),
-                    strokeWidth = staffLineStroke * 1.15f,
+                    start = Offset(noteCenterX - ledgerHalfWidth, bassTopY - lineSpacing),
+                    end = Offset(noteCenterX + ledgerHalfWidth, bassTopY - lineSpacing),
+                    strokeWidth = staffLineStroke * 1.2f,
                     cap = StrokeCap.Round
                 )
             }
@@ -162,12 +207,12 @@ fun MusicStaff(
             // Accidental symbol (♯ or ♭) immediately to the left of the notehead
             when (note.accidental) {
                 Accidental.SHARP -> drawSharpSymbol(
-                    center = Offset(noteCenterX - lineSpacing * 1.45f, noteCenterY),
+                    center = Offset(noteCenterX - lineSpacing * 1.48f, noteCenterY),
                     unit = lineSpacing,
                     color = noteColor
                 )
                 Accidental.FLAT -> drawFlatSymbol(
-                    center = Offset(noteCenterX - lineSpacing * 1.38f, noteCenterY),
+                    center = Offset(noteCenterX - lineSpacing * 1.40f, noteCenterY),
                     unit = lineSpacing,
                     color = noteColor
                 )
@@ -182,12 +227,11 @@ fun MusicStaff(
                 )
             }
 
-            val headWidth = lineSpacing * 1.24f * noteScale
-            val headHeight = lineSpacing * 0.90f * noteScale
-            val stemStroke = (lineSpacing * 0.13f).coerceAtLeast(3f)
-            val stemLength = lineSpacing * 3.10f
+            val headWidth = lineSpacing * 1.26f * noteScale
+            val headHeight = lineSpacing * 0.92f * noteScale
+            val stemStroke = (lineSpacing * 0.14f).coerceAtLeast(2.6f)
+            val stemLength = lineSpacing * 3.05f
 
-            // Stem
             val stemX = if (note.stemUp) {
                 noteCenterX + headWidth * 0.44f
             } else {
@@ -206,7 +250,6 @@ fun MusicStaff(
                 cap = StrokeCap.Round
             )
 
-            // Tilted oval notehead
             withTransform({
                 rotate(degrees = -18f, pivot = Offset(noteCenterX, noteCenterY))
             }) {
@@ -220,6 +263,39 @@ fun MusicStaff(
     }
 }
 
+private fun DrawScope.drawPianoBrace(
+    xRight: Float,
+    topY: Float,
+    bottomY: Float,
+    width: Float,
+    strokeWidth: Float,
+    color: Color
+) {
+    val midY = (topY + bottomY) / 2f
+    val xLeft = xRight - width
+    val quarter = (midY - topY) * 0.5f
+
+    val path = Path().apply {
+        moveTo(xRight, topY)
+        cubicTo(
+            xLeft + width * 0.15f, topY + quarter * 0.35f,
+            xRight - width * 0.15f, midY - quarter * 0.65f,
+            xLeft, midY
+        )
+        cubicTo(
+            xRight - width * 0.15f, midY + quarter * 0.65f,
+            xLeft + width * 0.15f, bottomY - quarter * 0.35f,
+            xRight, bottomY
+        )
+    }
+
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+}
+
 private fun DrawScope.drawTrebleClef(
     centerX: Float,
     solLineY: Float,
@@ -228,7 +304,7 @@ private fun DrawScope.drawTrebleClef(
 ) {
     fun pt(dx: Float, dy: Float): Offset = Offset(centerX + dx * unit, solLineY + dy * unit)
 
-    val strokeWidth = (unit * 0.19f).coerceAtLeast(3.5f)
+    val strokeWidth = (unit * 0.20f).coerceAtLeast(2.8f)
     val path = Path().apply {
         val start = pt(0.05f, 0.30f)
         moveTo(start.x, start.y)
@@ -289,12 +365,10 @@ private fun DrawScope.drawBassClef(
 ) {
     fun pt(dx: Float, dy: Float): Offset = Offset(centerX + dx * unit, faLineY + dy * unit)
 
-    val strokeWidth = (unit * 0.24f).coerceAtLeast(4f)
+    val strokeWidth = (unit * 0.25f).coerceAtLeast(3.2f)
 
-    // Starting bulb anchored right on the 4th line (Fa3)
     drawCircle(color = color, radius = unit * 0.34f, center = pt(-0.48f, 0.0f))
 
-    // Classic curved ear sweeping up to the 5th line and down toward the 1st/2nd line
     val path = Path().apply {
         moveTo(pt(-0.55f, 0.0f).x, pt(-0.55f, 0.0f).y)
         cubicTo(
@@ -314,22 +388,20 @@ private fun DrawScope.drawBassClef(
         style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
-    // Two characteristic Bass Clef dots straddling the 4th line (Fa3)
-    val dotRadius = (unit * 0.19f).coerceAtLeast(3.5f)
+    val dotRadius = (unit * 0.20f).coerceAtLeast(3.0f)
     drawCircle(color = color, radius = dotRadius, center = pt(1.22f, -0.50f))
     drawCircle(color = color, radius = dotRadius, center = pt(1.22f, 0.50f))
 }
 
 private fun DrawScope.drawSharpSymbol(center: Offset, unit: Float, color: Color) {
-    val vStroke = (unit * 0.11f).coerceAtLeast(2.4f)
-    val hStroke = (unit * 0.19f).coerceAtLeast(3.6f)
+    val vStroke = (unit * 0.12f).coerceAtLeast(2.2f)
+    val hStroke = (unit * 0.20f).coerceAtLeast(3.2f)
     val halfW = unit * 0.36f
     val halfH = unit * 0.85f
     val barHalfW = unit * 0.54f
     val barYOffset = unit * 0.30f
     val tilt = unit * 0.13f
 
-    // Two vertical strokes
     drawLine(
         color = color,
         start = Offset(center.x - halfW * 0.55f, center.y - halfH),
@@ -344,8 +416,6 @@ private fun DrawScope.drawSharpSymbol(center: Offset, unit: Float, color: Color)
         strokeWidth = vStroke,
         cap = StrokeCap.Round
     )
-
-    // Two slanted horizontal bars
     drawLine(
         color = color,
         start = Offset(center.x - barHalfW, center.y - barYOffset + tilt),
@@ -363,10 +433,9 @@ private fun DrawScope.drawSharpSymbol(center: Offset, unit: Float, color: Color)
 }
 
 private fun DrawScope.drawFlatSymbol(center: Offset, unit: Float, color: Color) {
-    val stroke = (unit * 0.14f).coerceAtLeast(2.8f)
+    val stroke = (unit * 0.15f).coerceAtLeast(2.4f)
     val stemX = center.x - unit * 0.25f
 
-    // Vertical stem rising above the notehead
     drawLine(
         color = color,
         start = Offset(stemX, center.y - unit * 1.45f),
@@ -375,7 +444,6 @@ private fun DrawScope.drawFlatSymbol(center: Offset, unit: Float, color: Color) 
         cap = StrokeCap.Round
     )
 
-    // Teardrop belly centered on the note's vertical position
     val belly = Path().apply {
         moveTo(stemX, center.y - unit * 0.18f)
         cubicTo(
@@ -412,7 +480,7 @@ private fun DrawScope.drawFestiveSparkles(center: Offset, radius: Float) {
             color = sparkleColor,
             start = inner,
             end = outer,
-            strokeWidth = 5.5f,
+            strokeWidth = 5f,
             cap = StrokeCap.Round
         )
     }

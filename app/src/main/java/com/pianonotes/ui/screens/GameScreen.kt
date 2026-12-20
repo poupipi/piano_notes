@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -85,14 +87,52 @@ fun GameScreen(
         else -> StaffNoteHighlight.NORMAL
     }
 
-    Scaffold(containerColor = SnowyBackground) { innerPadding ->
+    Scaffold(
+        containerColor = SnowyBackground,
+        bottomBar = {
+            // Live Microphone Listener Indicator pinned at the bottom
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CardSurface)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = null,
+                    tint = if (state.micLevel > 0.1f) PineGreen else SlateMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Micro actif",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SlateMuted
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                LinearProgressIndicator(
+                    progress = { state.micLevel.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = PineGreen,
+                    trackColor = Color(0xFFE2E8F0)
+                )
+            }
+        }
+    ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             SnowfallOverlay(flakeColor = Color(0xFF93C5FD), flakeCount = 18)
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Top bar
@@ -247,7 +287,7 @@ fun GameScreen(
                         MusicStaff(
                             note = state.targetNote,
                             highlight = staffHighlight,
-                            height = 228.dp
+                            height = 276.dp
                         )
 
                         if (state.showHintName) {
@@ -277,10 +317,9 @@ fun GameScreen(
                 // Feedback Banner
                 FeedbackBanner(feedback = state.feedback, audioError = state.audioError)
 
-                Spacer(modifier = Modifier.weight(1f))
-
                 // Optional Hint Button in Free Practice mode
                 if (state.mode == GameMode.FREE_PRACTICE && !state.showHintName) {
+                    Spacer(modifier = Modifier.height(10.dp))
                     FilledTonalButton(
                         onClick = onRequestHint,
                         shape = RoundedCornerShape(14.dp)
@@ -293,41 +332,8 @@ fun GameScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Afficher un indice")
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
                 }
-
-                // Live Microphone Listener Indicator
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(CardSurface)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Mic,
-                        contentDescription = null,
-                        tint = if (state.micLevel > 0.1f) PineGreen else SlateMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Micro actif",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SlateMuted
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    LinearProgressIndicator(
-                        progress = { state.micLevel.coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = PineGreen,
-                        trackColor = Color(0xFFE2E8F0)
-                    )
-                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }

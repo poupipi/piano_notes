@@ -45,6 +45,18 @@ class GameLogicTest {
         assertTrue(l3.any { it.clef == Clef.BASS && it.accidental == Accidental.FLAT })
         assertTrue(l3.any { it.clef == Clef.TREBLE && it.accidental == Accidental.SHARP })
         assertTrue(l3.any { it.clef == Clef.TREBLE && it.accidental == Accidental.FLAT })
+
+        // Verify clef assignment rules across all 3 levels:
+        // - Notes below C4 (< 60) are strictly in Bass Clef
+        // - Notes above C4 (> 60) are strictly in Treble Clef
+        // - Middle C (C4, MIDI 60) is present in BOTH Bass Clef and Treble Clef!
+        for (level in DifficultyLevel.entries) {
+            val pool = NoteCatalog.notesForLevel(level)
+            assertTrue(pool.filter { it.midiNumber < 60 }.all { it.clef == Clef.BASS })
+            assertTrue(pool.filter { it.midiNumber > 60 }.all { it.clef == Clef.TREBLE })
+            assertTrue(pool.any { it.midiNumber == 60 && it.clef == Clef.BASS })
+            assertTrue(pool.any { it.midiNumber == 60 && it.clef == Clef.TREBLE })
+        }
     }
 
     @Test
