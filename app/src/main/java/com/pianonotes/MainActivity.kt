@@ -1,0 +1,187 @@
+package com.pianonotes
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pianonotes.game.AppScreen
+import com.pianonotes.game.PianoNotesViewModel
+import com.pianonotes.model.GameMode
+import com.pianonotes.ui.screens.CalibrationScreen
+import com.pianonotes.ui.screens.GameScreen
+import com.pianonotes.ui.screens.HomeScreen
+import com.pianonotes.ui.screens.ResultScreen
+import com.pianonotes.ui.theme.PianoNotesTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            PianoNotesTheme {
+                PianoNotesApp()
+            }
+        }
+    }
+}
+
+private sealed interface PendingMicAction {
+    data class StartMode(val mode: GameMode) : PendingMicAction
+    data object OpenCalibration : PendingMicAction
+}
+
+@Composable
+private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val screen by viewModel.screen.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val gameState by viewModel.gameState.collectAsStateWithLifecycle()
+    val calibrationState by viewModel.calibrationState.collectAsStateWithLifecycle()
+
+    var pendingAction by remember { mutableStateOf<PendingMicAction?>(null) }
+    var showPermissionDeniedDialog by remember { mutableStateOf(false) }
+
+    // Pause audio capture automatically when the app goes to background
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                if (viewModel.screen.value is AppScreen.Game || viewModel.screen.value is AppScreen.Calibration) {
+                    viewModel.returnHome()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Play short haptic feedback on detected hits
+    LaunchedEffect(viewModel) {
+        viewModel.hapticEvents.collect { isSuccess ->
+            triggerHaptic(context, isSuccess)
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingAction
+        pendingAction = null
+        if (granted && action != null) {
+            when (action) {
+                is PendingMicAction.StartMode -> viewModel.startGame(action.mode)
+                PendingMicAction.OpenCalibration -> viewModel.openCalibration()
+            }
+        } else if (!granted) {
+            showPermissionDeniedDialog = true
+        }
+    }
+
+    fun runWithMicPermission(action: PendingMicAction) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            when (action) {
+                is PendingMicAction.StartMode -> viewModel.startGame(action.mode)
+                PendingMicAction.OpenCalibration -> viewModel.openCalibration()
+            }
+        } else {
+            pendingAction = action
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    BackHandler(enabled = screen !is AppScreen.Home) {
+        viewModel.returnHome()
+    }
+
+    when (val current = screen) {
+        AppScreen.Home -> HomeScreen(
+            settings = settings,
+            onSelectMode = { mode -> runWithMicPermission(PendingMicAction.StartMode(mode)) },
+            onOpenCalibration = { runWithMicPermission(PendingMicAction.OpenCalibration) }
+        )
+
+        AppScreen.Game -> GameScreen(
+            state = gameState,
+            onBack = viewModel::returnHome,
+            onFinishPractice = viewModel::finishCurrentGame,
+            onRequestHint = viewModel::revealHintForCurrentNote
+        )
+
+        is AppScreen.Result -> ResultScreen(
+            summary = current.summary,
+            onPlayAgain = { runWithMicPermission(PendingMicAction.StartMode(current.summary.mode)) },
+            onReturnHome = viewModel::returnHome
+        )
+
+        AppScreen.Calibration -> CalibrationScreen(
+            state = calibrationState,
+            settings = settings,
+            onBack = viewModel::returnHome,
+            onSensitivityChange = viewModel::updateMicSensitivity,
+            onToggleHaptics = viewModel::toggleHapticFeedback
+        )
+    }
+
+    if (showPermissionDeniedDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionDeniedDialog = false },
+            title = { Text("Accès au microphone requis") },
+            text = {
+                Text(
+                    "Piano Notes a besoin du microphone pour entendre les notes jouées sur le piano. " +
+                        "Aucun audio n'est enregistré ni envoyé sur Internet."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showPermissionDeniedDialog = false }) {
+                    Text("Compris")
+                }
+            }
+        )
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun triggerHaptic(context: Context, isSuccess: Boolean) {
+    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        manager?.defaultVibrator
+    } else {
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    } ?: return
+
+    if (!vibrator.hasVibrator()) return
+    val durationMs = if (isSuccess) 35L else 18L
+    val amplitude = if (isSuccess) 140 else 70
+    vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+}
