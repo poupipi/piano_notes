@@ -181,7 +181,7 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Difficulty Level Selector (4 levels)
+                // Difficulty Level Selector (3 levels stacked clearly)
                 Text(
                     text = "Choisis ton niveau",
                     style = MaterialTheme.typography.titleLarge,
@@ -190,22 +190,14 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val levelRows = DifficultyLevel.entries.chunked(2)
-                for (pair in levelRows) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        for (level in pair) {
-                            DifficultyCard(
-                                level = level,
-                                selected = level == selectedLevel,
-                                onClick = { onSelectDifficulty(level) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
+                for (level in DifficultyLevel.entries) {
+                    DifficultyCard(
+                        level = level,
+                        selected = level == selectedLevel,
+                        onClick = { onSelectDifficulty(level) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -309,7 +301,7 @@ private fun DifficultyCard(
                 Text(text = level.emoji, fontSize = 20.sp)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = level.shortTitleFr,
+                    text = level.titleFr,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (selected) ChristmasRed else SlateDark

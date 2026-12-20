@@ -23,38 +23,32 @@ enum class DifficultyLevel(
     val subtitleFr: String,
     val emoji: String
 ) {
-    LEVEL_1_TREBLE_NATURAL(
+    LEVEL_1_F3_G4_NATURAL(
         levelNumber = 1,
-        shortTitleFr = "Niv. 1",
-        titleFr = "Niveau 1 • Clé de sol",
-        subtitleFr = "Do4 à Do5 (touches blanches)",
+        shortTitleFr = "Niveau 1",
+        titleFr = "Niveau 1 • Fa3 à Sol4",
+        subtitleFr = "Fa3–Do4 (clé de fa) + Do4–Sol4 (clé de sol)",
         emoji = "❄️"
     ),
-    LEVEL_2_TWO_OCTAVES_NATURAL(
+    LEVEL_2_F3_G4_ACCIDENTALS(
         levelNumber = 2,
-        shortTitleFr = "Niv. 2",
-        titleFr = "Niveau 2 • 2 octaves",
-        subtitleFr = "Do3–Do4 (clé de fa) + Do4–Do5 (clé de sol)",
-        emoji = "🔔"
-    ),
-    LEVEL_3_TREBLE_ACCIDENTALS(
-        levelNumber = 3,
-        shortTitleFr = "Niv. 3",
-        titleFr = "Niveau 3 • Touches noires",
-        subtitleFr = "Do4 à Do5 avec dièses ♯ et bémols ♭",
+        shortTitleFr = "Niveau 2",
+        titleFr = "Niveau 2 • Fa3 à Sol4 (♯ / ♭)",
+        subtitleFr = "Fa3 à Sol4 avec touches noires dièses ♯ et bémols ♭",
         emoji = "🎁"
     ),
-    LEVEL_4_TWO_OCTAVES_ACCIDENTALS(
-        levelNumber = 4,
-        shortTitleFr = "Niv. 4",
-        titleFr = "Niveau 4 • Grand défi Noël",
-        subtitleFr = "2 octaves (Fa + Sol) avec ♯ et ♭",
+    LEVEL_3_C3_C5_ACCIDENTALS(
+        levelNumber = 3,
+        shortTitleFr = "Niveau 3",
+        titleFr = "Niveau 3 • Do3 à Do5 (♯ / ♭)",
+        subtitleFr = "2 octaves complètes (clé de fa + sol) avec ♯ et ♭",
         emoji = "🌟"
     );
 
     companion object {
         fun fromNumber(number: Int): DifficultyLevel =
-            entries.firstOrNull { it.levelNumber == number } ?: LEVEL_1_TREBLE_NATURAL
+            entries.firstOrNull { it.levelNumber == number.coerceIn(1, entries.size) }
+                ?: LEVEL_1_F3_G4_NATURAL
     }
 }
 
@@ -82,7 +76,7 @@ data class StaffNote(
     val shortFrenchName: String
         get() = "$baseFrenchName${accidental.symbol}"
 
-    /** Friendly French name with octave hint when helpful, e.g. "Do♯ (aigu)" or "Mi♭3". */
+    /** Friendly French name with octave, e.g. "Fa♯3", "Do4", "Si♭4". */
     val displayFrenchName: String
         get() = "$shortFrenchName$octave"
 
@@ -153,11 +147,18 @@ object NoteCatalog {
         StaffNote("B_SI3_FLAT", "Si", 3, Clef.BASS, Accidental.FLAT, 58, 9)
     )
 
+    private const val MIDI_F3 = 53
+    private const val MIDI_G4 = 67
+
     fun notesForLevel(level: DifficultyLevel): List<StaffNote> = when (level) {
-        DifficultyLevel.LEVEL_1_TREBLE_NATURAL -> trebleNaturalNotes
-        DifficultyLevel.LEVEL_2_TWO_OCTAVES_NATURAL -> bassNaturalNotes + trebleNaturalNotes
-        DifficultyLevel.LEVEL_3_TREBLE_ACCIDENTALS -> trebleNaturalNotes + trebleBlackKeyNotes
-        DifficultyLevel.LEVEL_4_TWO_OCTAVES_ACCIDENTALS ->
+        DifficultyLevel.LEVEL_1_F3_G4_NATURAL ->
+            (bassNaturalNotes + trebleNaturalNotes).filter { it.midiNumber in MIDI_F3..MIDI_G4 }
+
+        DifficultyLevel.LEVEL_2_F3_G4_ACCIDENTALS ->
+            (bassNaturalNotes + bassBlackKeyNotes + trebleNaturalNotes + trebleBlackKeyNotes)
+                .filter { it.midiNumber in MIDI_F3..MIDI_G4 }
+
+        DifficultyLevel.LEVEL_3_C3_C5_ACCIDENTALS ->
             bassNaturalNotes + bassBlackKeyNotes + trebleNaturalNotes + trebleBlackKeyNotes
     }
 

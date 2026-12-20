@@ -2,12 +2,11 @@
 
 Application Android native (**Kotlin + Jetpack Compose**) ludique sur le thème de **Noël** pour apprendre la lecture de notes au piano avec détection temps réel par microphone.
 
-## 4 niveaux de difficulté
+## 3 niveaux de difficulté
 
-1. **Niveau 1 • Clé de sol** : `Do4` → `Do5` (touches blanches)
-2. **Niveau 2 • 2 octaves** : `Do3` → `Do4` en **clé de fa** + `Do4` → `Do5` en **clé de sol** (touches blanches)
-3. **Niveau 3 • Touches noires** : `Do4` → `Do5` en clé de sol avec mélange de **dièses (`♯`) et bémols (`♭`)**
-4. **Niveau 4 • Grand défi Noël** : **2 octaves** (`Do3` → `Do5`, clé de fa + clé de sol) avec touches noires (`♯` et `♭`)
+1. **Niveau 1 • Fa3 à Sol4** : touches blanches (`Fa3` → `Do4` en **clé de fa** + `Do4` → `Sol4` en **clé de sol**)
+2. **Niveau 2 • Fa3 à Sol4 (♯ / ♭)** : `Fa3` → `Sol4` avec touches noires (**dièses `♯` et bémols `♭`**)
+3. **Niveau 3 • Do3 à Do5 (♯ / ♭)** : **2 octaves complètes** (`Do3` → `Do4` en clé de fa + `Do4` → `Do5` en clé de sol) avec touches noires (`♯` et `♭`)
 
 ## Système de récompenses de Noël
 

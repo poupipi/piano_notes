@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "piano_notes_prefs")
 
 data class UserSettings(
-    val selectedDifficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_TREBLE_NATURAL,
+    val selectedDifficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL,
     val totalChristmasStars: Int = 0,
     val totalNotesPlayed: Int = 0,
     val bestScores: Map<String, Int> = emptyMap(),
@@ -28,7 +28,7 @@ data class UserSettings(
 
     companion object {
         fun scoreKeyName(mode: GameMode, difficulty: DifficultyLevel): String =
-            "best_${mode.name}_L${difficulty.levelNumber}"
+            "best_${mode.name}_${difficulty.name}"
     }
 }
 

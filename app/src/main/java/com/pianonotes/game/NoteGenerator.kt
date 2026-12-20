@@ -13,11 +13,11 @@ import kotlin.random.Random
 class NoteGenerator(
     private val random: Random = Random.Default
 ) {
-    private var level: DifficultyLevel = DifficultyLevel.LEVEL_1_TREBLE_NATURAL
+    private var level: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL
     private val bag = ArrayDeque<StaffNote>()
     private var lastMidi: Int? = null
 
-    fun reset(difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_TREBLE_NATURAL) {
+    fun reset(difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL) {
         level = difficulty
         bag.clear()
         lastMidi = null

@@ -174,10 +174,9 @@ object ChristmasRewards {
             }
         }
         val difficultyBonus = when (difficulty) {
-            DifficultyLevel.LEVEL_1_TREBLE_NATURAL -> 0
-            DifficultyLevel.LEVEL_2_TWO_OCTAVES_NATURAL -> 2
-            DifficultyLevel.LEVEL_3_TREBLE_ACCIDENTALS -> 3
-            DifficultyLevel.LEVEL_4_TWO_OCTAVES_ACCIDENTALS -> 5
+            DifficultyLevel.LEVEL_1_F3_G4_NATURAL -> 0
+            DifficultyLevel.LEVEL_2_F3_G4_ACCIDENTALS -> 3
+            DifficultyLevel.LEVEL_3_C3_C5_ACCIDENTALS -> 5
         }
         return modeBonus + if (correctCount >= 5) difficultyBonus else 0
     }

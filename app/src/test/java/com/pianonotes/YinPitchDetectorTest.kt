@@ -84,9 +84,9 @@ class YinPitchDetectorTest {
 
     @Test
     fun matchesEnharmonicBlackKeysRegardlessOfSharpOrFlatSpelling() {
-        val level4Notes = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_4_TWO_OCTAVES_ACCIDENTALS)
-        val faSharp4 = level4Notes.first { it.id == "T_FA4_SHARP" }
-        val solFlat4 = level4Notes.first { it.id == "T_SOL4_FLAT" }
+        val level3Notes = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_3_C3_C5_ACCIDENTALS)
+        val faSharp4 = level3Notes.first { it.id == "T_FA4_SHARP" }
+        val solFlat4 = level3Notes.first { it.id == "T_SOL4_FLAT" }
 
         assertEquals(66, faSharp4.midiNumber)
         assertEquals(66, solFlat4.midiNumber)

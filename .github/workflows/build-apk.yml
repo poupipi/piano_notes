@@ -51,7 +51,7 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: "Piano de Noël — Build #${{ github.run_number }}"
           body: |
-            Build automatique **#${{ github.run_number }}** (`${{ github.sha }}`) — **Piano de Noël** (4 niveaux, clés de sol & fa, touches noires `♯`/`♭`, Sapin de Noël interactif).
+            Build automatique **#${{ github.run_number }}** (`${{ github.sha }}`) — **Piano de Noël** (3 niveaux : Fa3–Sol4, Fa3–Sol4 ♯/♭, Do3–Do5 ♯/♭ + Sapin de Noël interactif).
 
             📱 **Sur smartphone Android** : appuie sur `${{ env.APK_NAME }}` ci-dessous pour télécharger et installer l'application.
           files: ${{ env.APK_NAME }}

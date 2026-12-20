@@ -17,25 +17,34 @@ import kotlin.random.Random
 class GameLogicTest {
 
     @Test
-    fun allFourDifficultyLevelsHaveExpectedClefsAndAccidentals() {
-        val l1 = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_1_TREBLE_NATURAL)
-        assertEquals(8, l1.size)
-        assertTrue(l1.all { it.clef == Clef.TREBLE && it.accidental == Accidental.NATURAL })
+    fun allThreeDifficultyLevelsHaveExactRangesClefsAndAccidentals() {
+        // Level 1: F3 (53) to G4 (67), natural notes only, Bass (F3..C4) + Treble (C4..G4)
+        val l1 = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_1_F3_G4_NATURAL)
+        assertEquals(53, l1.minOf { it.midiNumber })
+        assertEquals(67, l1.maxOf { it.midiNumber })
+        assertTrue(l1.any { it.clef == Clef.BASS } && l1.any { it.clef == Clef.TREBLE })
+        assertTrue(l1.all { it.accidental == Accidental.NATURAL })
+        assertEquals(setOf(53, 55, 57, 59, 60, 62, 64, 65, 67), l1.map { it.midiNumber }.toSet())
 
-        val l2 = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_2_TWO_OCTAVES_NATURAL)
-        assertTrue(l2.any { it.clef == Clef.BASS } && l2.any { it.clef == Clef.TREBLE })
-        assertTrue(l2.all { it.accidental == Accidental.NATURAL })
+        // Level 2: F3 (53) to G4 (67), mixing sharps (#) and flats (b)
+        val l2 = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_2_F3_G4_ACCIDENTALS)
+        assertEquals(53, l2.minOf { it.midiNumber })
+        assertEquals(67, l2.maxOf { it.midiNumber })
+        assertTrue(l2.any { it.clef == Clef.BASS && it.accidental == Accidental.SHARP })
+        assertTrue(l2.any { it.clef == Clef.BASS && it.accidental == Accidental.FLAT })
+        assertTrue(l2.any { it.clef == Clef.TREBLE && it.accidental == Accidental.SHARP })
+        assertTrue(l2.any { it.clef == Clef.TREBLE && it.accidental == Accidental.FLAT })
+        assertEquals((53..67).toSet(), l2.map { it.midiNumber }.toSet())
 
-        val l3 = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_3_TREBLE_ACCIDENTALS)
-        assertTrue(l3.all { it.clef == Clef.TREBLE })
-        assertTrue(l3.any { it.accidental == Accidental.SHARP })
-        assertTrue(l3.any { it.accidental == Accidental.FLAT })
-
-        val l4 = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_4_TWO_OCTAVES_ACCIDENTALS)
-        assertTrue(l4.any { it.clef == Clef.BASS && it.accidental == Accidental.SHARP })
-        assertTrue(l4.any { it.clef == Clef.BASS && it.accidental == Accidental.FLAT })
-        assertTrue(l4.any { it.clef == Clef.TREBLE && it.accidental == Accidental.SHARP })
-        assertTrue(l4.any { it.clef == Clef.TREBLE && it.accidental == Accidental.FLAT })
+        // Level 3: C3 (48) to C5 (72), 2 full octaves mixing sharps (#) and flats (b)
+        val l3 = NoteCatalog.notesForLevel(DifficultyLevel.LEVEL_3_C3_C5_ACCIDENTALS)
+        assertEquals(48, l3.minOf { it.midiNumber })
+        assertEquals(72, l3.maxOf { it.midiNumber })
+        assertEquals((48..72).toSet(), l3.map { it.midiNumber }.toSet())
+        assertTrue(l3.any { it.clef == Clef.BASS && it.accidental == Accidental.SHARP })
+        assertTrue(l3.any { it.clef == Clef.BASS && it.accidental == Accidental.FLAT })
+        assertTrue(l3.any { it.clef == Clef.TREBLE && it.accidental == Accidental.SHARP })
+        assertTrue(l3.any { it.clef == Clef.TREBLE && it.accidental == Accidental.FLAT })
     }
 
     @Test
@@ -64,7 +73,7 @@ class GameLogicTest {
             reactionTimeMs = 750L,
             currentStreak = 0,
             hadWrongAttemptOnCurrentNote = false,
-            difficulty = DifficultyLevel.LEVEL_1_TREBLE_NATURAL
+            difficulty = DifficultyLevel.LEVEL_1_F3_G4_NATURAL
         )
         assertEquals(100, award.basePoints)
         assertEquals(100, award.speedBonus)
@@ -75,15 +84,15 @@ class GameLogicTest {
     }
 
     @Test
-    fun harderLevelsAndFiveNoteStreaksAwardExtraChristmasStars() {
+    fun accidentalLevelsAndFiveNoteStreaksAwardExtraChristmasStars() {
         val award = ScoreCalculator.calculateAward(
             reactionTimeMs = 1000L,
             currentStreak = 4,
             hadWrongAttemptOnCurrentNote = false,
-            difficulty = DifficultyLevel.LEVEL_4_TWO_OCTAVES_ACCIDENTALS
+            difficulty = DifficultyLevel.LEVEL_3_C3_C5_ACCIDENTALS
         )
         assertEquals(5, award.newStreak)
-        // 1 base + 1 hard-level bonus + 2 streak-of-5 bonus = 4 stars
+        // 1 base + 1 accidental-level bonus + 2 streak-of-5 bonus = 4 stars
         assertEquals(4, award.christmasStarsEarned)
     }
 

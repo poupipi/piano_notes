@@ -62,7 +62,7 @@ enum class HintDirection {
 
 data class GameUiState(
     val mode: GameMode = GameMode.FREE_PRACTICE,
-    val difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_TREBLE_NATURAL,
+    val difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL,
     val targetNote: StaffNote = NoteCatalog.trebleNaturalNotes.first(),
     val score: Int = 0,
     val streak: Int = 0,
