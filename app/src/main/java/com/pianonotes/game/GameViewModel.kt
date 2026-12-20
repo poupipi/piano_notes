@@ -15,6 +15,7 @@ import com.pianonotes.model.DetectedNote
 import com.pianonotes.model.DifficultyLevel
 import com.pianonotes.model.GameMode
 import com.pianonotes.model.NoteCatalog
+import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.model.ScoreCalculator
 import com.pianonotes.model.SessionSummary
 import com.pianonotes.model.StaffNote
@@ -142,6 +143,18 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     fun selectDifficulty(difficulty: DifficultyLevel) {
         viewModelScope.launch {
             preferencesStore.setSelectedDifficulty(difficulty)
+        }
+    }
+
+    fun setNotationSystem(notation: NoteNotationSystem) {
+        viewModelScope.launch {
+            preferencesStore.setNotationSystem(notation)
+        }
+    }
+
+    fun setShowNoteNameUnderStaff(show: Boolean) {
+        viewModelScope.launch {
+            preferencesStore.setShowNoteNameUnderStaff(show)
         }
     }
 
@@ -325,6 +338,12 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             }
 
             val praise = christmasPraises[newCorrectCount % christmasPraises.size]
+            val notation = _settings.value.notationSystem
+            val hitLabel = if (notation == NoteNotationSystem.GERMAN) {
+                "${target.germanMascot.emoji} ${target.displayName(notation)} (${target.germanMascot.animalName})"
+            } else {
+                target.displayName(notation)
+            }
 
             _gameState.update {
                 it.copy(
@@ -337,7 +356,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     lastReactionMs = reactionMs,
                     isTransitioning = true,
                     feedback = PlayFeedback.Correct(
-                        noteName = target.displayFrenchName,
+                        noteName = hitLabel,
                         pointsEarned = award.totalPoints,
                         speedBonus = award.speedBonus,
                         multiplier = award.multiplier,
@@ -397,7 +416,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     treeDecorations = 0,
                     wrongAttempts = it.wrongAttempts + 1,
                     feedback = PlayFeedback.Wrong(
-                        playedLabel = detected.fullFrenchLabel,
+                        playedLabel = detected.fullLabel(_settings.value.notationSystem),
                         hintDirection = direction,
                         treeWasReset = treeWasReset
                     )

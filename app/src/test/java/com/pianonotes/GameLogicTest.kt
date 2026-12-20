@@ -7,6 +7,7 @@ import com.pianonotes.model.Clef
 import com.pianonotes.model.DifficultyLevel
 import com.pianonotes.model.GameMode
 import com.pianonotes.model.NoteCatalog
+import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.model.ScoreCalculator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -96,17 +97,53 @@ class GameLogicTest {
     }
 
     @Test
-    fun christmasTreeDecoratesOneOrnamentPerStreakAndResetsCleanlyAtZero() {
+    fun christmasTreeHas24ProgressiveStagesEndingWithSantaAndResetsAtZero() {
+        assertEquals(24, ChristmasRewards.maxDecorations)
         assertEquals(0, ChristmasRewards.activeOrnaments(0).size)
         assertEquals(1, ChristmasRewards.activeOrnaments(1).size)
         assertEquals("red_bauble", ChristmasRewards.ornamentAddedAt(1)?.id)
-        assertEquals("candy_cane", ChristmasRewards.nextOrnament(1)?.id)
-        assertEquals(ChristmasRewards.maxDecorations, ChristmasRewards.activeOrnaments(12).size)
-        assertEquals(ChristmasRewards.maxDecorations, ChristmasRewards.activeOrnaments(25).size)
-        assertNull(ChristmasRewards.nextOrnament(12))
+        assertEquals("top_star", ChristmasRewards.ornamentAddedAt(12)?.id)
+        assertEquals("gift_left", ChristmasRewards.ornamentAddedAt(13)?.id)
+        assertEquals("santa_sleigh", ChristmasRewards.ornamentAddedAt(18)?.id)
+        assertEquals("reindeer_rudolph", ChristmasRewards.ornamentAddedAt(22)?.id)
+        assertEquals("santa_claus", ChristmasRewards.ornamentAddedAt(24)?.id)
+        assertEquals(24, ChristmasRewards.activeOrnaments(24).size)
+        assertEquals(24, ChristmasRewards.activeOrnaments(40).size)
+        assertNull(ChristmasRewards.nextOrnament(24))
 
         assertEquals("Petit Flocon", ChristmasRewards.rankForBestDecorations(0).titleFr)
-        assertEquals("Virtuose du Père Noël", ChristmasRewards.rankForBestDecorations(12).titleFr)
+        assertEquals("Décorateur du Sapin", ChristmasRewards.rankForBestDecorations(12).titleFr)
+        assertEquals("Virtuose du Père Noël", ChristmasRewards.rankForBestDecorations(24).titleFr)
+    }
+
+    @Test
+    fun germanNotationMapsNotesToCDEFGAHWithAnimalMascots() {
+        val notes = NoteCatalog.trebleNaturalNotes
+        val do4 = notes.first { it.id == "T_DO4" }
+        val re4 = notes.first { it.id == "T_RE4" }
+        val mi4 = notes.first { it.id == "T_MI4" }
+        val fa4 = notes.first { it.id == "T_FA4" }
+        val sol4 = notes.first { it.id == "T_SOL4" }
+        val la4 = notes.first { it.id == "T_LA4" }
+        val si4 = notes.first { it.id == "T_SI4" }
+
+        assertEquals("C", do4.staffCaptionName(NoteNotationSystem.GERMAN))
+        assertEquals("Clown", do4.germanMascot.animalName)
+        assertEquals("D", re4.staffCaptionName(NoteNotationSystem.GERMAN))
+        assertEquals("Dino", re4.germanMascot.animalName)
+        assertEquals("E", mi4.staffCaptionName(NoteNotationSystem.GERMAN))
+        assertEquals("Elefant", mi4.germanMascot.animalName)
+        assertEquals("F", fa4.staffCaptionName(NoteNotationSystem.GERMAN))
+        assertEquals("Frosch", fa4.germanMascot.animalName)
+        assertEquals("G", sol4.staffCaptionName(NoteNotationSystem.GERMAN))
+        assertEquals("Giraffe", sol4.germanMascot.animalName)
+        assertEquals("A", la4.staffCaptionName(NoteNotationSystem.GERMAN))
+        assertEquals("Affe", la4.germanMascot.animalName)
+        assertEquals("H", si4.staffCaptionName(NoteNotationSystem.GERMAN))
+        assertEquals("Hund", si4.germanMascot.animalName)
+
+        assertEquals("Do", do4.staffCaptionName(NoteNotationSystem.FRENCH))
+        assertEquals("Si", si4.staffCaptionName(NoteNotationSystem.FRENCH))
     }
 
     @Test

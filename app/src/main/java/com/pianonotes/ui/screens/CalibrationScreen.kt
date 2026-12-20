@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pianonotes.data.UserSettings
 import com.pianonotes.game.CalibrationUiState
+import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.ui.components.MusicStaff
 import com.pianonotes.ui.components.StaffNoteHighlight
 import com.pianonotes.ui.theme.CardSurface
@@ -110,9 +111,16 @@ fun CalibrationScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     val note = state.detectedNote
+                    val staffNote = note?.calibrationStaffNote
+                    val liveLabel = when {
+                        note == null -> "—"
+                        settings.notationSystem == NoteNotationSystem.GERMAN && staffNote != null ->
+                            "${staffNote.germanMascot.emoji} ${note.fullGermanLabel} (${staffNote.germanMascot.animalName})"
+                        else -> note.fullLabel(settings.notationSystem)
+                    }
                     Text(
-                        text = note?.fullFrenchLabel ?: "—",
-                        fontSize = 44.sp,
+                        text = liveLabel,
+                        fontSize = if (settings.notationSystem == NoteNotationSystem.GERMAN && staffNote != null) 30.sp else 44.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (state.isInPlayableRange) PineGreen else ChristmasRed
                     )

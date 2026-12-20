@@ -34,11 +34,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pianonotes.model.ChristmasOrnament
+import com.pianonotes.model.OrnamentZone
 import com.pianonotes.ui.theme.FestiveGold
 import com.pianonotes.ui.theme.FestiveGoldBright
 import com.pianonotes.ui.theme.PineGreen
@@ -104,11 +106,10 @@ fun SnowfallOverlay(
 }
 
 /**
- * Rich, luminous Christmas Tree centerpiece with starry winter sky, golden garland swoops,
- * twinkling fairy lights, snowy ground, and bouncy pop-in ornaments.
- *
- * Automatically scales ornament sizes cleanly to the container height (works both as
- * the ~195dp live hero tree on GameScreen and the ~340dp showcase on TreeScreen).
+ * Rich, luminous 24-stage Christmas winter scene:
+ * - Stages 1..12: Decorates the 4-tier Christmas tree up to the golden top star
+ * - Stages 13..17: Gifts, teddy bear, toy train, and snowman along the snowy ground
+ * - Stages 18..24: Golden stardust flight trail, Santa's sleigh, 4 reindeer, elf, and Santa Claus!
  */
 @Composable
 fun ChristmasTreeGraphic(
@@ -140,8 +141,7 @@ fun ChristmasTreeGraphic(
     ) {
         val boxW = maxWidth
         val boxH = maxHeight
-        // Keep tree silhouette well-proportioned horizontally even on wide full-width cards
-        val treeSpanFraction = (boxH.value / boxW.value.coerceAtLeast(1f)).coerceIn(0.45f, 1.0f)
+        val treeSpanFraction = (boxH.value / boxW.value.coerceAtLeast(1f)).coerceIn(0.42f, 0.95f)
 
         SnowfallOverlay(
             flakeColor = Color.White,
@@ -150,29 +150,66 @@ fun ChristmasTreeGraphic(
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
-            val treeHalfBase = (size.height * 0.42f).coerceAtMost(size.width * 0.40f)
+            val treeHalfBase = (size.height * 0.40f).coerceAtMost(size.width * 0.34f)
 
             // Distant twinkling winter stars in sky
             val skyStars = listOf(
-                Offset(0.10f, 0.16f),
-                Offset(0.22f, 0.28f),
-                Offset(0.14f, 0.44f),
-                Offset(0.88f, 0.18f),
-                Offset(0.78f, 0.30f),
-                Offset(0.90f, 0.48f),
-                Offset(0.32f, 0.14f),
-                Offset(0.68f, 0.14f)
+                Offset(0.08f, 0.16f),
+                Offset(0.24f, 0.22f),
+                Offset(0.12f, 0.56f),
+                Offset(0.88f, 0.14f),
+                Offset(0.74f, 0.22f),
+                Offset(0.92f, 0.62f),
+                Offset(0.35f, 0.14f),
+                Offset(0.66f, 0.15f)
             )
             skyStars.forEachIndexed { idx, frac ->
                 val a = if (idx % 2 == 0) twinkleAlpha * 0.7f else (1.35f - twinkleAlpha) * 0.55f
                 drawCircle(
                     color = Color(0xFFFFF8DC).copy(alpha = a.coerceIn(0.2f, 0.85f)),
-                    radius = if (compact) 2.5f else 3.8f,
+                    radius = if (compact) 2.4f else 3.6f,
                     center = Offset(size.width * frac.x, size.height * frac.y)
                 )
             }
 
-            // Soft golden glow behind the top star when tree is complete (12/12)
+            // Golden stardust magic flight path across the sky once Sleigh (18+) arrives!
+            if (ornaments.size >= 18) {
+                val flightPath = Path().apply {
+                    moveTo(size.width * 0.16f, size.height * 0.38f)
+                    cubicTo(
+                        size.width * 0.36f, size.height * 0.10f,
+                        size.width * 0.62f, size.height * 0.62f,
+                        size.width * 0.89f, size.height * 0.25f
+                    )
+                }
+                drawPath(
+                    path = flightPath,
+                    color = FestiveGoldBright.copy(alpha = 0.48f * twinkleAlpha),
+                    style = Stroke(
+                        width = if (compact) 2.8f else 4.2f,
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                    )
+                )
+            }
+
+            // Radiant golden halo behind Santa Claus when step 24 is reached!
+            if (ornaments.size >= 24) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            FestiveGoldBright.copy(alpha = 0.65f * twinkleAlpha),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.16f, size.height * 0.26f),
+                        radius = size.height * 0.26f
+                    ),
+                    radius = size.height * 0.26f,
+                    center = Offset(size.width * 0.16f, size.height * 0.26f)
+                )
+            }
+
+            // Soft golden glow behind the top star once tree is topped (12+)
             if (ornaments.size >= 12) {
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -181,9 +218,9 @@ fun ChristmasTreeGraphic(
                             Color.Transparent
                         ),
                         center = Offset(cx, size.height * 0.12f),
-                        radius = size.height * 0.24f
+                        radius = size.height * 0.22f
                     ),
-                    radius = size.height * 0.24f,
+                    radius = size.height * 0.22f,
                     center = Offset(cx, size.height * 0.12f)
                 )
             }
@@ -191,13 +228,13 @@ fun ChristmasTreeGraphic(
             // Snowy ground hills
             drawOval(
                 color = Color(0xFFDBEAFE),
-                topLeft = Offset(-size.width * 0.08f, size.height * 0.84f),
-                size = Size(size.width * 1.16f, size.height * 0.28f)
+                topLeft = Offset(-size.width * 0.08f, size.height * 0.83f),
+                size = Size(size.width * 1.16f, size.height * 0.30f)
             )
             drawOval(
                 color = Color(0xFFF8FAFC),
-                topLeft = Offset(size.width * 0.06f, size.height * 0.86f),
-                size = Size(size.width * 0.88f, size.height * 0.26f)
+                topLeft = Offset(size.width * 0.05f, size.height * 0.85f),
+                size = Size(size.width * 0.90f, size.height * 0.28f)
             )
 
             // Warm tree trunk
@@ -210,29 +247,29 @@ fun ChristmasTreeGraphic(
                 cornerRadius = CornerRadius(8f, 8f)
             )
 
-            // 4 lush layered pine tiers for a fuller, storybook Christmas tree
+            // 4 lush layered pine tiers
             val tier1 = Path().apply {
                 moveTo(cx, size.height * 0.46f)
-                lineTo(cx - treeHalfBase, size.height * 0.81f)
-                quadraticTo(cx, size.height * 0.86f, cx + treeHalfBase, size.height * 0.81f)
+                lineTo(cx - treeHalfBase, size.height * 0.80f)
+                quadraticTo(cx, size.height * 0.85f, cx + treeHalfBase, size.height * 0.80f)
                 close()
             }
             val tier2 = Path().apply {
                 moveTo(cx, size.height * 0.31f)
-                lineTo(cx - treeHalfBase * 0.84f, size.height * 0.64f)
-                quadraticTo(cx, size.height * 0.69f, cx + treeHalfBase * 0.84f, size.height * 0.64f)
+                lineTo(cx - treeHalfBase * 0.84f, size.height * 0.63f)
+                quadraticTo(cx, size.height * 0.68f, cx + treeHalfBase * 0.84f, size.height * 0.63f)
                 close()
             }
             val tier3 = Path().apply {
                 moveTo(cx, size.height * 0.19f)
-                lineTo(cx - treeHalfBase * 0.64f, size.height * 0.47f)
-                quadraticTo(cx, size.height * 0.51f, cx + treeHalfBase * 0.64f, size.height * 0.47f)
+                lineTo(cx - treeHalfBase * 0.64f, size.height * 0.46f)
+                quadraticTo(cx, size.height * 0.50f, cx + treeHalfBase * 0.64f, size.height * 0.46f)
                 close()
             }
             val tier4 = Path().apply {
                 moveTo(cx, size.height * 0.10f)
-                lineTo(cx - treeHalfBase * 0.44f, size.height * 0.33f)
-                quadraticTo(cx, size.height * 0.36f, cx + treeHalfBase * 0.44f, size.height * 0.33f)
+                lineTo(cx - treeHalfBase * 0.44f, size.height * 0.32f)
+                quadraticTo(cx, size.height * 0.35f, cx + treeHalfBase * 0.44f, size.height * 0.32f)
                 close()
             }
 
@@ -241,9 +278,10 @@ fun ChristmasTreeGraphic(
             drawPath(tier3, color = PineGreenLight)
             drawPath(tier4, color = Color(0xFF22A058))
 
-            // Golden draped garland ribbons that light up as the child builds their streak!
-            val garlandAlpha = if (ornaments.isEmpty()) 0.25f else (0.45f + (ornaments.size / 12f) * 0.50f)
-            val garlandStroke = if (compact) 3.2f else 5.0f
+            // Golden draped garland ribbons
+            val treeProgress = (ornaments.size.coerceAtMost(12) / 12f)
+            val garlandAlpha = if (ornaments.isEmpty()) 0.24f else (0.45f + treeProgress * 0.50f)
+            val garlandStroke = if (compact) 3.0f else 4.8f
             val garlandColor = FestiveGoldBright.copy(alpha = garlandAlpha)
 
             val garlands = listOf(
@@ -277,7 +315,7 @@ fun ChristmasTreeGraphic(
                     Offset(0.44f, 0.71f),
                     Offset(0.72f, 0.74f)
                 )
-                val dotRadius = if (compact) 4.4f else 6.8f
+                val dotRadius = if (compact) 4.0f else 6.4f
                 lightOffsets.forEachIndexed { idx, rel ->
                     val alpha = if (idx % 2 == 0) twinkleAlpha else (1.42f - twinkleAlpha).coerceIn(0.4f, 1f)
                     val color = when (idx % 3) {
@@ -294,7 +332,7 @@ fun ChristmasTreeGraphic(
             }
         }
 
-        // Render each active ornament with bouncy pop-in animation scaled cleanly to the tree!
+        // Render all unlocked ornaments & scene characters (tree + gifts + sleigh + reindeer + Santa!)
         for (ornament in ornaments) {
             AnimatedOrnamentBadge(
                 ornament = ornament,
@@ -327,35 +365,42 @@ private fun AnimatedOrnamentBadge(
         label = "ornamentPop"
     )
 
-    val isTopStar = ornament.id == "top_star"
+    val isHeroBadge = ornament.id == "top_star" || ornament.id == "santa_claus" || ornament.id == "santa_sleigh"
     val badgeSize = when {
-        compact && isTopStar -> 34.dp
-        compact -> 27.dp
-        isTopStar -> 46.dp
-        else -> 38.dp
+        compact && isHeroBadge -> 34.dp
+        compact -> 25.dp
+        isHeroBadge -> 46.dp
+        else -> 36.dp
     }
     val emojiSp = when {
-        compact && isTopStar -> 22.sp
-        compact -> 17.sp
-        isTopStar -> 29.sp
-        else -> 23.sp
+        compact && isHeroBadge -> 22.sp
+        compact -> 16.sp
+        isHeroBadge -> 29.sp
+        else -> 22.sp
     }
 
-    // Center ornaments horizontally within the actual tree silhouette width
-    val centeredXFrac = 0.5f + (ornament.treeXFraction - 0.5f) * (treeSpanFraction * 1.15f).coerceAtMost(1f)
+    val xFraction = when (ornament.zone) {
+        OrnamentZone.ON_TREE ->
+            0.5f + (ornament.treeXFraction - 0.5f) * (treeSpanFraction * 1.12f).coerceAtMost(1f)
+        OrnamentZone.IN_SCENE ->
+            ornament.treeXFraction
+    }
 
     Box(
         modifier = Modifier
             .offset(
-                x = boxW * centeredXFrac - badgeSize / 2,
+                x = boxW * xFraction - badgeSize / 2,
                 y = boxH * ornament.treeYFraction - badgeSize / 2
             )
             .size(badgeSize)
             .scale(scale)
             .clip(CircleShape)
             .background(
-                if (isTopStar) FestiveGold.copy(alpha = 0.42f)
-                else Color.White.copy(alpha = 0.22f)
+                when {
+                    isHeroBadge -> FestiveGold.copy(alpha = 0.42f)
+                    ornament.zone == OrnamentZone.IN_SCENE -> Color.White.copy(alpha = 0.16f)
+                    else -> Color.White.copy(alpha = 0.22f)
+                }
             ),
         contentAlignment = Alignment.Center
     ) {

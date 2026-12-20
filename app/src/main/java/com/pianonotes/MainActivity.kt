@@ -34,6 +34,7 @@ import com.pianonotes.game.AppScreen
 import com.pianonotes.game.PianoNotesViewModel
 import com.pianonotes.model.DifficultyLevel
 import com.pianonotes.model.GameMode
+import com.pianonotes.ui.components.SettingsDialog
 import com.pianonotes.ui.screens.CalibrationScreen
 import com.pianonotes.ui.screens.GameScreen
 import com.pianonotes.ui.screens.HomeScreen
@@ -69,6 +70,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
 
     var pendingAction by remember { mutableStateOf<PendingMicAction?>(null) }
     var showPermissionDeniedDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
 
     // Pause audio capture automatically when the app goes to background
     DisposableEffect(lifecycleOwner) {
@@ -133,12 +135,15 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
                 runWithMicPermission(PendingMicAction.StartMode(mode, settings.selectedDifficulty))
             },
             onOpenChristmasTree = viewModel::openChristmasTree,
-            onOpenCalibration = { runWithMicPermission(PendingMicAction.OpenCalibration) }
+            onOpenCalibration = { runWithMicPermission(PendingMicAction.OpenCalibration) },
+            onOpenSettings = { showSettingsDialog = true }
         )
 
         AppScreen.Game -> GameScreen(
             state = gameState,
+            settings = settings,
             onBack = viewModel::returnHome,
+            onOpenSettings = { showSettingsDialog = true },
             onFinishPractice = viewModel::finishCurrentGame,
             onRequestHint = viewModel::revealHintForCurrentNote
         )
@@ -166,6 +171,16 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             settings = settings,
             onResetTree = viewModel::resetTreeManually,
             onBack = viewModel::returnHome
+        )
+    }
+
+    if (showSettingsDialog) {
+        SettingsDialog(
+            settings = settings,
+            onSelectNotation = viewModel::setNotationSystem,
+            onToggleShowNoteName = viewModel::setShowNoteNameUnderStaff,
+            onToggleHaptics = viewModel::toggleHapticFeedback,
+            onDismiss = { showSettingsDialog = false }
         )
     }
 

@@ -23,10 +23,12 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +49,7 @@ import com.pianonotes.data.UserSettings
 import com.pianonotes.model.ChristmasRewards
 import com.pianonotes.model.DifficultyLevel
 import com.pianonotes.model.GameMode
+import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.ui.components.SnowfallOverlay
 import com.pianonotes.ui.theme.CardSurface
 import com.pianonotes.ui.theme.ChristmasRed
@@ -66,7 +69,8 @@ fun HomeScreen(
     onSelectDifficulty: (DifficultyLevel) -> Unit,
     onSelectMode: (GameMode) -> Unit,
     onOpenChristmasTree: () -> Unit,
-    onOpenCalibration: () -> Unit
+    onOpenCalibration: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val selectedLevel = settings.selectedDifficulty
     val currentDecos = settings.currentTreeDecorations
@@ -107,9 +111,27 @@ fun HomeScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "${rank.emoji} ${rank.titleFr} • Record sapin : $bestDecos/${ChristmasRewards.maxDecorations}",
+                                text = "${rank.emoji} ${rank.titleFr} • Record : $bestDecos/${ChristmasRewards.maxDecorations}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = FestiveGoldSoft
+                            )
+                            val notationPill = if (settings.notationSystem == NoteNotationSystem.GERMAN) {
+                                "🇩🇪 C, D, E, F, G, A, H + animaux"
+                            } else {
+                                "🇫🇷 Do, Ré, Mi, Fa, Sol, La, Si"
+                            }
+                            Text(
+                                text = notationPill,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Configuration",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
                             )
                         }
                     }
@@ -145,7 +167,7 @@ fun HomeScreen(
                                 val subtitle = if (nextOrnament != null) {
                                     "Enchaîne les notes sans erreur ! Suivante : ${nextOrnament.emoji} ${nextOrnament.titleFr}"
                                 } else {
-                                    "🌟 Ton sapin est complet (12/12), bravo !"
+                                    "🎅 Scène de Noël complète (24/24), bravo !"
                                 }
                                 Text(
                                     text = subtitle,
@@ -190,6 +212,7 @@ fun HomeScreen(
                 for (level in DifficultyLevel.entries) {
                     DifficultyCard(
                         level = level,
+                        notation = settings.notationSystem,
                         selected = level == selectedLevel,
                         onClick = { onSelectDifficulty(level) },
                         modifier = Modifier.fillMaxWidth()
@@ -273,6 +296,7 @@ fun HomeScreen(
 @Composable
 private fun DifficultyCard(
     level: DifficultyLevel,
+    notation: NoteNotationSystem,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -298,7 +322,7 @@ private fun DifficultyCard(
                 Text(text = level.emoji, fontSize = 20.sp)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = level.titleFr,
+                    text = level.titleFor(notation),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = if (selected) ChristmasRed else SlateDark
@@ -321,7 +345,7 @@ private fun DifficultyCard(
             }
             Spacer(modifier = Modifier.height(5.dp))
             Text(
-                text = level.subtitleFr,
+                text = level.subtitleFor(notation),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (selected) SlateDark else SlateMuted
             )

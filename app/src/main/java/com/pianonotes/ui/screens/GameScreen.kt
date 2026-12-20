@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pianonotes.data.UserSettings
 import com.pianonotes.game.GameUiState
 import com.pianonotes.game.HintDirection
 import com.pianonotes.game.PlayFeedback
@@ -50,6 +52,7 @@ import com.pianonotes.model.Accidental
 import com.pianonotes.model.ChristmasRewards
 import com.pianonotes.model.Clef
 import com.pianonotes.model.GameMode
+import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.ui.components.ChristmasTreeGraphic
 import com.pianonotes.ui.components.MusicStaff
 import com.pianonotes.ui.components.SnowfallOverlay
@@ -71,7 +74,9 @@ import java.util.Locale
 @Composable
 fun GameScreen(
     state: GameUiState,
+    settings: UserSettings,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
     onFinishPractice: () -> Unit,
     onRequestHint: () -> Unit
 ) {
@@ -167,14 +172,21 @@ fun GameScreen(
                             color = SlateDark
                         )
                         Text(
-                            text = state.difficulty.titleFr,
+                            text = state.difficulty.titleFor(settings.notationSystem),
                             style = MaterialTheme.typography.bodyMedium,
                             color = SlateMuted
                         )
                     }
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Configuration",
+                            tint = SlateDark
+                        )
+                    }
                     if (state.mode == GameMode.FREE_PRACTICE) {
-                        if (!state.showHintName) {
-                            IconButton(onClick = onRequestHint, modifier = Modifier.size(40.dp)) {
+                        if (!settings.showNoteNameUnderStaff && !state.showHintName) {
+                            IconButton(onClick = onRequestHint, modifier = Modifier.size(38.dp)) {
                                 Icon(
                                     imageVector = Icons.Rounded.Lightbulb,
                                     contentDescription = "Afficher un indice",
@@ -270,7 +282,7 @@ fun GameScreen(
                         ) {
                             val badgeText = when {
                                 nextOrnament != null -> "Suivante : ${nextOrnament.emoji}"
-                                else -> "🌟 Complet !"
+                                else -> "🎅 Complet !"
                             }
                             Text(
                                 text = badgeText,
@@ -372,26 +384,61 @@ fun GameScreen(
                         MusicStaff(
                             note = state.targetNote,
                             highlight = staffHighlight,
-                            height = 244.dp
+                            height = 226.dp
                         )
 
-                        if (state.showHintName) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                        // Always show the target note name (and German animal figurine!) under the staves
+                        if (settings.showNoteNameUnderStaff || state.showHintName) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val target = state.targetNote
+                            val isGerman = settings.notationSystem == NoteNotationSystem.GERMAN
+                            val accidentalHint = when (target.accidental) {
+                                Accidental.SHARP -> "  • touche noire à droite"
+                                Accidental.FLAT -> "  • touche noire à gauche"
+                                Accidental.NATURAL -> ""
+                            }
                             Surface(
-                                color = PineGreenSoft,
-                                shape = RoundedCornerShape(10.dp)
+                                color = if (isGerman) FestiveGoldSoft else PineGreenSoft,
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                val extra = when (state.targetNote.accidental) {
-                                    Accidental.SHARP -> " (touche noire à droite)"
-                                    Accidental.FLAT -> " (touche noire à gauche)"
-                                    Accidental.NATURAL -> ""
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    if (isGerman) {
+                                        val mascot = target.germanMascot
+                                        Text(text = mascot.emoji, fontSize = 24.sp)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${target.staffCaptionName(settings.notationSystem)} — ${mascot.animalName}",
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF92400E)
+                                        )
+                                        if (accidentalHint.isNotEmpty()) {
+                                            Text(
+                                                text = accidentalHint,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Color(0xFFB45309)
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = target.staffCaptionName(settings.notationSystem),
+                                            fontSize = 21.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = PineGreen
+                                        )
+                                        if (accidentalHint.isNotEmpty()) {
+                                            Text(
+                                                text = accidentalHint,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Color(0xFF047857)
+                                            )
+                                        }
+                                    }
                                 }
-                                Text(
-                                    text = "Indice : ${state.targetNote.displayFrenchName}$extra",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PineGreen,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                )
                             }
                         }
                     }

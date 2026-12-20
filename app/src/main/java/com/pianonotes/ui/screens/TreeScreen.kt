@@ -163,7 +163,7 @@ fun TreeScreen(
                             )
                         } else {
                             Text(
-                                text = "🎉 Incroyable ! 12 notes de suite — ton sapin est entièrement décoré !",
+                                text = "🎅 Ho Ho Ho ! 24 notes de suite — le Père Noël, ses rennes et tous les cadeaux sont là !",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = PineGreen
                             )
@@ -225,7 +225,7 @@ fun TreeScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Les 12 décorations (1 par note d'affilée)",
+                    text = "Les 24 étapes magiques de Noël (1 par note d'affilée)",
                     style = MaterialTheme.typography.titleLarge,
                     color = SlateDark,
                     modifier = Modifier.fillMaxWidth()

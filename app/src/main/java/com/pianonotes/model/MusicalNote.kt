@@ -5,6 +5,17 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+enum class NoteNotationSystem(val labelFr: String, val exampleLabel: String) {
+    FRENCH("Français", "Do, Ré, Mi, Fa, Sol, La, Si"),
+    GERMAN("Allemand (animaux)", "C, D, E, F, G, A, H + figurines")
+}
+
+data class GermanNoteMascot(
+    val letter: String,
+    val emoji: String,
+    val animalName: String
+)
+
 enum class Clef(val labelFr: String) {
     TREBLE("Clé de sol"),
     BASS("Clé de fa")
@@ -21,6 +32,8 @@ enum class DifficultyLevel(
     val shortTitleFr: String,
     val titleFr: String,
     val subtitleFr: String,
+    val titleDe: String,
+    val subtitleDe: String,
     val emoji: String
 ) {
     LEVEL_1_F3_G4_NATURAL(
@@ -28,6 +41,8 @@ enum class DifficultyLevel(
         shortTitleFr = "Niveau 1",
         titleFr = "Niveau 1 • Fa3 à Sol4",
         subtitleFr = "Fa3–Do4 (clé de fa) + Do4–Sol4 (clé de sol)",
+        titleDe = "Niveau 1 • F3 à G4",
+        subtitleDe = "F3–C4 (clé de fa) + C4–G4 (clé de sol)",
         emoji = "❄️"
     ),
     LEVEL_2_F3_G4_ACCIDENTALS(
@@ -35,6 +50,8 @@ enum class DifficultyLevel(
         shortTitleFr = "Niveau 2",
         titleFr = "Niveau 2 • Fa3 à Sol4 (♯ / ♭)",
         subtitleFr = "Fa3 à Sol4 avec touches noires dièses ♯ et bémols ♭",
+        titleDe = "Niveau 2 • F3 à G4 (♯ / ♭)",
+        subtitleDe = "F3 à G4 avec touches noires ♯ et ♭",
         emoji = "🎁"
     ),
     LEVEL_3_C3_C5_ACCIDENTALS(
@@ -42,8 +59,16 @@ enum class DifficultyLevel(
         shortTitleFr = "Niveau 3",
         titleFr = "Niveau 3 • Do3 à Do5 (♯ / ♭)",
         subtitleFr = "2 octaves complètes (clé de fa + sol) avec ♯ et ♭",
+        titleDe = "Niveau 3 • C3 à C5 (♯ / ♭)",
+        subtitleDe = "2 octaves complètes (F + G) avec ♯ et ♭",
         emoji = "🌟"
     );
+
+    fun titleFor(notation: NoteNotationSystem): String =
+        if (notation == NoteNotationSystem.GERMAN) titleDe else titleFr
+
+    fun subtitleFor(notation: NoteNotationSystem): String =
+        if (notation == NoteNotationSystem.GERMAN) subtitleDe else subtitleFr
 
     companion object {
         fun fromNumber(number: Int): DifficultyLevel =
@@ -54,11 +79,7 @@ enum class DifficultyLevel(
 
 /**
  * A single playable musical prompt on either Treble or Bass clef, including optional
- * sharp or flat accidental spelling.
- *
- * [staffStep] is measured in half-spaces relative to the bottom staff line (= 0):
- * - Treble clef: Mi4 = 0, Fa4 = 1, Sol4 = 2, La4 = 3, Si4 = 4, Do5 = 5, Do4 = -2 (ledger below)
- * - Bass clef:   Sol2 = 0, ..., Do3 = 3, Ré3 = 4, Mi3 = 5, Fa3 = 6, Sol3 = 7, La3 = 8, Si3 = 9, Do4 = 10 (ledger above)
+ * sharp or flat accidental spelling and both French (Do..Si) and German (C..H + mascot) naming.
  */
 data class StaffNote(
     val id: String,
@@ -72,13 +93,37 @@ data class StaffNote(
     val frequencyHz: Float
         get() = (440.0 * 2.0.pow((midiNumber - 69) / 12.0)).toFloat()
 
-    /** Display name like "Do", "Fa♯", "Si♭". */
+    /** French name like "Do", "Fa♯", "Si♭". */
     val shortFrenchName: String
         get() = "$baseFrenchName${accidental.symbol}"
 
-    /** Friendly French name with octave, e.g. "Fa♯3", "Do4", "Si♭4". */
+    /** French name with octave, e.g. "Fa♯3", "Do4", "Si♭4". */
     val displayFrenchName: String
         get() = "$shortFrenchName$octave"
+
+    /** German mascot paired with the base note letter (C=Clown, D=Dino, E=Elefant, F=Frosch, G=Giraffe, A=Affe, H=Hund). */
+    val germanMascot: GermanNoteMascot
+        get() = NoteNotationHelper.germanMascotForFrenchBase(baseFrenchName)
+
+    /** German note name without octave (e.g. "C", "F♯", "H♭ (B)"). */
+    val shortGermanName: String
+        get() = if (germanMascot.letter == "H" && accidental == Accidental.FLAT) {
+            "H♭ (B)"
+        } else {
+            "${germanMascot.letter}${accidental.symbol}"
+        }
+
+    /** Display name formatted for the active [NoteNotationSystem]. */
+    fun displayName(notation: NoteNotationSystem): String = when (notation) {
+        NoteNotationSystem.FRENCH -> displayFrenchName
+        NoteNotationSystem.GERMAN -> "${shortGermanName}$octave"
+    }
+
+    /** Short kid-friendly label shown right under the staff (no redundant octave clutter on main badge). */
+    fun staffCaptionName(notation: NoteNotationSystem): String = when (notation) {
+        NoteNotationSystem.FRENCH -> shortFrenchName
+        NoteNotationSystem.GERMAN -> shortGermanName
+    }
 
     /** Standard music engraving rule: notes on or above the 3rd (middle) line have downward stems. */
     val stemUp: Boolean
@@ -91,6 +136,21 @@ data class StaffNote(
     /** Ledger line above top line (Do4 in bass clef). */
     val needsTopLedgerLine: Boolean
         get() = staffStep >= 10
+}
+
+object NoteNotationHelper {
+    val germanMascotsByFrenchBase: Map<String, GermanNoteMascot> = mapOf(
+        "Do" to GermanNoteMascot("C", "🤡", "Clown"),
+        "Ré" to GermanNoteMascot("D", "🦕", "Dino"),
+        "Mi" to GermanNoteMascot("E", "🐘", "Elefant"),
+        "Fa" to GermanNoteMascot("F", "🐸", "Frosch"),
+        "Sol" to GermanNoteMascot("G", "🦒", "Giraffe"),
+        "La" to GermanNoteMascot("A", "🐵", "Affe"),
+        "Si" to GermanNoteMascot("H", "🐶", "Hund")
+    )
+
+    fun germanMascotForFrenchBase(baseFrenchName: String): GermanNoteMascot =
+        germanMascotsByFrenchBase[baseFrenchName] ?: GermanNoteMascot("C", "🤡", "Clown")
 }
 
 object NoteCatalog {
@@ -186,11 +246,22 @@ data class DetectedNote(
     val frenchName: String
         get() = FRENCH_CHROMATIC_NAMES[Math.floorMod(midiNumber, 12)]
 
+    val germanName: String
+        get() = GERMAN_CHROMATIC_NAMES[Math.floorMod(midiNumber, 12)]
+
     val octave: Int
         get() = (midiNumber / 12) - 1
 
     val fullFrenchLabel: String
         get() = "$frenchName$octave"
+
+    val fullGermanLabel: String
+        get() = "$germanName$octave"
+
+    fun fullLabel(notation: NoteNotationSystem): String = when (notation) {
+        NoteNotationSystem.FRENCH -> fullFrenchLabel
+        NoteNotationSystem.GERMAN -> fullGermanLabel
+    }
 
     val calibrationStaffNote: StaffNote?
         get() = NoteCatalog.calibrationNoteForMidi(midiNumber)
@@ -199,6 +270,10 @@ data class DetectedNote(
         private val FRENCH_CHROMATIC_NAMES = arrayOf(
             "Do", "Do♯", "Ré", "Ré♯", "Mi", "Fa",
             "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"
+        )
+        private val GERMAN_CHROMATIC_NAMES = arrayOf(
+            "C", "C♯", "D", "D♯", "E", "F",
+            "F♯", "G", "G♯", "A", "H♭", "H"
         )
 
         private const val LN2 = 0.6931471805599453
