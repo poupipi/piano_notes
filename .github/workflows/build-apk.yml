@@ -31,27 +31,30 @@ jobs:
       - name: Run unit tests & build Debug APK
         run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
 
-      - name: Prepare friendly APK filename
-        run: cp app/build/outputs/apk/debug/app-debug.apk PianoNotes-debug.apk
+      - name: Prepare versioned APK filename
+        run: |
+          APK_NAME="PianoNotes-build-${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: piano-notes-debug-apk
-          path: PianoNotes-debug.apk
+          name: piano-notes-build-${{ github.run_number }}-apk
+          path: ${{ env.APK_NAME }}
           retention-days: 30
 
-      - name: Publish rolling latest release (direct APK download for Android)
+      - name: Publish GitHub Release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Piano Notes (Dernière version)
+          tag_name: build-${{ github.run_number }}
+          name: "Piano de Noël — Build #${{ github.run_number }}"
           body: |
-            Build automatique de **Piano Notes** (clé de sol `Do4` → `Do5`, détection micro YIN).
+            Build automatique **#${{ github.run_number }}** (`${{ github.sha }}`) — **Piano de Noël** (4 niveaux, clés de sol & fa, touches noires `♯`/`♭`, Sapin de Noël interactif).
 
-            📱 **Sur smartphone Android** : appuie directement sur `PianoNotes-debug.apk` ci-dessous pour télécharger et installer l'application.
-          files: PianoNotes-debug.apk
+            📱 **Sur smartphone Android** : appuie sur `${{ env.APK_NAME }}` ci-dessous pour télécharger et installer l'application.
+          files: ${{ env.APK_NAME }}
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
