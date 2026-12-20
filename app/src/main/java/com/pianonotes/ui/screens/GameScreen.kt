@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -95,56 +94,65 @@ fun GameScreen(
     Scaffold(
         containerColor = SnowyBackground,
         bottomBar = {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(CardSurface)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = null,
-                    tint = if (state.micLevel > 0.1f) PineGreen else SlateMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Micro actif",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SlateMuted
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                LinearProgressIndicator(
-                    progress = { state.micLevel.coerceIn(0f, 1f) },
+                FeedbackBanner(feedback = state.feedback, audioError = state.audioError)
+
+                // Slim Microphone Listener Strip
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = PineGreen,
-                    trackColor = Color(0xFFE2E8F0)
-                )
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CardSurface)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = if (state.micLevel > 0.12f) PineGreen else SlateMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Micro",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SlateMuted
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    LinearProgressIndicator(
+                        progress = { state.micLevel.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = PineGreen,
+                        trackColor = Color(0xFFE2E8F0)
+                    )
+                }
             }
         }
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            SnowfallOverlay(flakeColor = Color(0xFF93C5FD), flakeCount = 18)
+            SnowfallOverlay(flakeColor = Color(0xFF93C5FD), flakeCount = 14)
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top bar
+                // Compact Top Bar with integrated Hint & Finish actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Retour",
@@ -154,7 +162,8 @@ fun GameScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${state.difficulty.emoji} ${state.mode.titleFr}",
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
                             color = SlateDark
                         )
                         Text(
@@ -164,119 +173,147 @@ fun GameScreen(
                         )
                     }
                     if (state.mode == GameMode.FREE_PRACTICE) {
+                        if (!state.showHintName) {
+                            IconButton(onClick = onRequestHint, modifier = Modifier.size(40.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lightbulb,
+                                    contentDescription = "Afficher un indice",
+                                    tint = FestiveGold
+                                )
+                            }
+                        }
                         TextButton(onClick = onFinishPractice) {
                             Icon(
                                 imageVector = Icons.Rounded.Flag,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Bilan")
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Bilan", fontSize = 13.sp)
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                // HUD Row
+                // Sleek Single-Line HUD Strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    HudPill(
-                        label = "Points",
-                        value = "${state.score}",
+                    CompactHudChip(
+                        text = "⭐ ${state.score} pts",
                         containerColor = ChristmasRedSoft,
-                        valueColor = ChristmasRed,
+                        contentColor = ChristmasRed,
                         modifier = Modifier.weight(1f)
                     )
-                    HudPill(
-                        label = "Série",
-                        value = if (state.streak > 0) "${state.streak} 🔥" else "0",
+                    CompactHudChip(
+                        text = if (state.streak > 0) "🔥 Série ${state.streak}" else "Série 0",
                         containerColor = if (state.streak >= 3) FestiveGoldSoft else CardSurface,
-                        valueColor = if (state.streak >= 3) Color(0xFFB45309) else SlateDark,
+                        contentColor = if (state.streak >= 3) Color(0xFFB45309) else SlateDark,
                         modifier = Modifier.weight(1f)
                     )
-                    val thirdLabel = when (state.mode) {
-                        GameMode.TIMED_60S -> "Temps"
-                        GameMode.SPRINT_15_NOTES -> "Notes"
-                        GameMode.FREE_PRACTICE -> "Sapin"
+                    val thirdText = when (state.mode) {
+                        GameMode.TIMED_60S -> "⏱ ${state.remainingSeconds ?: 0} s"
+                        GameMode.SPRINT_15_NOTES -> "🎵 ${state.correctCount}/${state.mode.targetNoteCount}"
+                        GameMode.FREE_PRACTICE -> "✓ ${state.correctCount} notes"
                     }
-                    val thirdValue = when (state.mode) {
-                        GameMode.TIMED_60S -> "${state.remainingSeconds ?: 0} s"
-                        GameMode.SPRINT_15_NOTES -> "${state.correctCount}/${state.mode.targetNoteCount}"
-                        GameMode.FREE_PRACTICE -> "🎄 ${state.treeDecorations}/${ChristmasRewards.maxDecorations}"
-                    }
-                    HudPill(
-                        label = thirdLabel,
-                        value = thirdValue,
+                    CompactHudChip(
+                        text = thirdText,
                         containerColor = PineGreenSoft,
-                        valueColor = PineGreen,
+                        contentColor = PineGreen,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // LIVE Christmas Tree Card: decorates 1 ornament per consecutive hit, resets on miss!
+                // HERO BIG LIVE CHRISTMAS TREE (2x bigger centerpiece!)
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardSurface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(198.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         ChristmasTreeGraphic(
                             ornaments = activeOrnaments,
                             compact = true,
-                            modifier = Modifier
-                                .size(width = 86.dp, height = 98.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+
+                        // Top-left live decoration counter pill
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.42f),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                        ) {
                             Text(
-                                text = "Sapin : ${state.treeDecorations} / ${ChristmasRewards.maxDecorations} décorations",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = SlateDark
+                                text = "🎄 ${state.treeDecorations} / ${ChristmasRewards.maxDecorations}",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            val treeSubtext = when {
-                                state.feedback is PlayFeedback.Wrong && state.feedback.treeWasReset ->
-                                    "Oups ! Les décos ont glissé — on redécore ! 🎄"
-                                nextOrnament != null ->
-                                    "Prochaine : ${nextOrnament.emoji} ${nextOrnament.titleFr}"
-                                else ->
-                                    "🌟 Sapin complet ! Continue ta série !"
+                        }
+
+                        // Top-right next ornament preview pill
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.42f),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                        ) {
+                            val badgeText = when {
+                                nextOrnament != null -> "Suivante : ${nextOrnament.emoji}"
+                                else -> "🌟 Complet !"
                             }
                             Text(
-                                text = treeSubtext,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (state.feedback is PlayFeedback.Wrong && state.feedback.treeWasReset) {
-                                    WarmAmber
-                                } else {
-                                    PineGreen
-                                },
-                                fontWeight = FontWeight.SemiBold
+                                text = badgeText,
+                                color = FestiveGoldSoft,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = {
-                                    state.treeDecorations.toFloat() / ChristmasRewards.maxDecorations.toFloat()
-                                },
+                        }
+
+                        // Bottom reset notice when ornaments fall off after a mistake
+                        if (state.feedback is PlayFeedback.Wrong && state.feedback.treeWasReset) {
+                            Surface(
+                                color = WarmAmber.copy(alpha = 0.90f),
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = FestiveGold,
-                                trackColor = Color(0xFFE2E8F0)
-                            )
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Oups ! Les décos ont glissé — on redécore ! 🎄",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                        } else if (state.treeDecorations == 0) {
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.42f),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 8.dp)
+                            ) {
+                                Text(
+                                    text = "Enchaîne les bonnes notes pour décorer le sapin !",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -286,14 +323,14 @@ fun GameScreen(
                 // Grand Staff Card (Treble + Bass always shown together)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = CardSurface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
@@ -310,7 +347,7 @@ fun GameScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isTreble) ChristmasRed else Color(0xFF1D4ED8),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
                                 )
                             }
 
@@ -324,99 +361,69 @@ fun GameScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFF92400E),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
 
                         MusicStaff(
                             note = state.targetNote,
                             highlight = staffHighlight,
-                            height = 256.dp
+                            height = 244.dp
                         )
 
                         if (state.showHintName) {
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Surface(
                                 color = PineGreenSoft,
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 val extra = when (state.targetNote.accidental) {
-                                    Accidental.SHARP -> " (touche noire juste à droite)"
-                                    Accidental.FLAT -> " (touche noire juste à gauche)"
+                                    Accidental.SHARP -> " (touche noire à droite)"
+                                    Accidental.FLAT -> " (touche noire à gauche)"
                                     Accidental.NATURAL -> ""
                                 }
                                 Text(
                                     text = "Indice : ${state.targetNote.displayFrenchName}$extra",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = PineGreen,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Feedback Banner
-                FeedbackBanner(feedback = state.feedback, audioError = state.audioError)
-
-                // Optional Hint Button in Free Practice mode
-                if (state.mode == GameMode.FREE_PRACTICE && !state.showHintName) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FilledTonalButton(
-                        onClick = onRequestHint,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lightbulb,
-                            contentDescription = null,
-                            tint = FestiveGold
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Afficher un indice")
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
 }
 
 @Composable
-private fun HudPill(
-    label: String,
-    value: String,
+private fun CompactHudChip(
+    text: String,
     containerColor: Color,
-    valueColor: Color,
+    contentColor: Color,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = containerColor,
-        shadowElevation = 2.dp
+        shadowElevation = 1.dp
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = SlateMuted
-            )
-            Text(
-                text = value,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = valueColor
-            )
-        }
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = contentColor,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp)
+        )
     }
 }
 
@@ -425,15 +432,16 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
     if (audioError != null) {
         Surface(
             color = WarmAmberSoft,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
                 text = audioError,
                 color = WarmAmber,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(14.dp)
+                modifier = Modifier.padding(10.dp)
             )
         }
         return
@@ -442,16 +450,17 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
     AnimatedContent(targetState = feedback, label = "feedbackBanner") { current ->
         when (current) {
             PlayFeedback.Idle -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    color = CardSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "🎅 Les lutins écoutent ton piano…",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = SlateMuted
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SlateMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp)
                     )
                 }
             }
@@ -461,11 +470,11 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
                 val ornamentNote = current.addedOrnament?.let { " • +${it.emoji} ${it.titleFr}" } ?: ""
                 Surface(
                     color = PineGreenSoft,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
@@ -473,46 +482,40 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
                             tint = PineGreen,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(22.dp)
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "${current.praiseFr} ${current.noteName}$ornamentNote",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF065F46)
-                            )
-                            Text(
-                                text = "+${current.pointsEarned} pts • $reactionSec" + if (current.speedBonus >= 75) " ⚡" else "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF047857)
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${current.praiseFr} ${current.noteName}$ornamentNote (+${current.pointsEarned} pts • $reactionSec)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF065F46)
+                        )
                     }
                 }
             }
 
             is PlayFeedback.Wrong -> {
                 val hintText = when (current.hintDirection) {
-                    HintDirection.HIGHER -> "essaie plus haut ↑ (à droite)"
-                    HintDirection.LOWER -> "essaie plus bas ↓ (à gauche)"
+                    HintDirection.HIGHER -> "plus haut ↑ (à droite)"
+                    HintDirection.LOWER -> "plus bas ↓ (à gauche)"
                 }
                 Surface(
                     color = WarmAmberSoft,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Text(text = "🦌", fontSize = 22.sp)
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(text = "🦌", fontSize = 18.sp)
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Tu as joué ${current.playedLabel} — $hintText",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "Tu as joué ${current.playedLabel} — essaie $hintText",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
                             color = WarmAmber
                         )
                     }
