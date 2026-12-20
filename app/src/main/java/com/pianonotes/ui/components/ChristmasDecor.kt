@@ -35,6 +35,12 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+private data class BaubleSpec(
+    val relX: Float,
+    val relY: Float,
+    val color: Color
+)
+
 private data class SnowflakeSeed(
     val xFraction: Float,
     val yOffset: Float,
@@ -323,7 +329,6 @@ private fun DrawScope.drawChristmasTree(
     }
 
     // Stages 1..11: Glossy vector Christmas ornaments placed neatly on the tree
-    data class BaubleSpec(val relX: Float, val relY: Float, val color: Color)
     val baubles = listOf(
         BaubleSpec(-0.56f, 0.88f, Color(0xFFEF4444)), // 1 Red
         BaubleSpec(0.56f, 0.87f, Color(0xFFFBBF24)),  // 2 Gold
