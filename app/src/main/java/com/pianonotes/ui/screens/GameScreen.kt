@@ -1,6 +1,14 @@
 package com.pianonotes.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,10 +43,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,6 +76,7 @@ import com.pianonotes.ui.theme.CardSurface
 import com.pianonotes.ui.theme.ChristmasRed
 import com.pianonotes.ui.theme.ChristmasRedSoft
 import com.pianonotes.ui.theme.FestiveGold
+import com.pianonotes.ui.theme.FestiveGoldBright
 import com.pianonotes.ui.theme.FestiveGoldSoft
 import com.pianonotes.ui.theme.PineGreen
 import com.pianonotes.ui.theme.PineGreenSoft
@@ -69,6 +85,7 @@ import com.pianonotes.ui.theme.SlateMuted
 import com.pianonotes.ui.theme.SnowyBackground
 import com.pianonotes.ui.theme.WarmAmber
 import com.pianonotes.ui.theme.WarmAmberSoft
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -82,6 +99,7 @@ fun GameScreen(
 ) {
     // Keep smartphone screen awake while resting on the piano stand
     val view = LocalView.current
+    val density = LocalDensity.current
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
@@ -95,6 +113,71 @@ fun GameScreen(
 
     val activeOrnaments = ChristmasRewards.activeOrnaments(state.treeDecorations)
     val nextOrnament = ChristmasRewards.nextOrnament(state.treeDecorations)
+    val isSantaIlluminated = state.treeDecorations >= ChristmasRewards.maxDecorations
+
+    // Smooth rolling score + lively spring bounce on every successful note increment
+    val animatedScore by animateIntAsState(
+        targetValue = state.score,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "animatedScore"
+    )
+    val counterPopScale = remember { Animatable(1f) }
+    val cardHitFlash = remember { Animatable(0f) }
+    val floatingProgress = remember { Animatable(1f) }
+    var floatingBadgeText by remember { mutableStateOf("") }
+
+    val santaBorderAlpha by animateFloatAsState(
+        targetValue = if (isSantaIlluminated) {
+            (0.62f + (state.santaGlowLevel.coerceAtMost(10) / 10f) * 0.38f).coerceAtMost(1f)
+        } else {
+            0f
+        },
+        animationSpec = tween(durationMillis = 450),
+        label = "santaBorderAlpha"
+    )
+
+    LaunchedEffect(state.correctCount) {
+        if (state.correctCount > 0) {
+            val correctFeedback = state.feedback as? PlayFeedback.Correct
+            floatingBadgeText = when {
+                correctFeedback?.addedOrnament?.id == "santa_claus" ->
+                    "✨ 🎅 Le Père Noël s'illumine ! ✨"
+                state.santaGlowLevel > 0 -> {
+                    val pts = correctFeedback?.pointsEarned?.let { " • +$it pts" } ?: ""
+                    "🌟 🎅 Éclat +${state.santaGlowLevel} !$pts"
+                }
+                correctFeedback?.addedOrnament != null ->
+                    "✨ +${correctFeedback.addedOrnament.emoji} +${correctFeedback.pointsEarned} pts"
+                correctFeedback != null ->
+                    "✨ +${correctFeedback.pointsEarned} pts"
+                else -> "✨ +1 !"
+            }
+            launch {
+                counterPopScale.snapTo(1.18f)
+                counterPopScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+            launch {
+                cardHitFlash.snapTo(1f)
+                cardHitFlash.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                floatingProgress.snapTo(0f)
+                floatingProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing)
+                )
+            }
+        }
+    }
 
     Scaffold(
         containerColor = SnowyBackground,
@@ -208,13 +291,14 @@ fun GameScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Sleek Single-Line HUD Strip
+                // Sleek Single-Line HUD Strip with lively hit pop animations
+                val popScale = counterPopScale.value
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CompactHudChip(
-                        text = "⭐ ${state.score} pts",
+                        text = "⭐ $animatedScore pts",
                         containerColor = ChristmasRedSoft,
                         contentColor = ChristmasRed,
                         modifier = Modifier.weight(1f)
@@ -223,7 +307,12 @@ fun GameScreen(
                         text = if (state.streak > 0) "🔥 Série ${state.streak}" else "Série 0",
                         containerColor = if (state.streak >= 3) FestiveGoldSoft else CardSurface,
                         contentColor = if (state.streak >= 3) Color(0xFFB45309) else SlateDark,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .graphicsLayer {
+                                scaleX = popScale
+                                scaleY = popScale
+                            }
                     )
                     val thirdText = when (state.mode) {
                         GameMode.TIMED_60S -> "⏱ ${state.remainingSeconds ?: 0} s"
@@ -234,63 +323,149 @@ fun GameScreen(
                         text = thirdText,
                         containerColor = PineGreenSoft,
                         contentColor = PineGreen,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .graphicsLayer {
+                                if (state.mode != GameMode.TIMED_60S) {
+                                    scaleX = popScale
+                                    scaleY = popScale
+                                }
+                            }
                     )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // HERO BIG LIVE CHRISTMAS TREE (2x bigger centerpiece!)
+                val combinedGlowAlpha = maxOf(santaBorderAlpha, cardHitFlash.value * 0.90f)
+                val cardBorder = if (combinedGlowAlpha > 0.04f) {
+                    BorderStroke(
+                        width = if (isSantaIlluminated) {
+                            (2.2f + (state.santaGlowLevel.coerceAtMost(8) / 8f) * 1.6f).dp
+                        } else {
+                            2.dp
+                        },
+                        color = FestiveGoldBright.copy(alpha = combinedGlowAlpha)
+                    )
+                } else {
+                    null
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(198.dp),
                     shape = RoundedCornerShape(24.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
+                    border = cardBorder,
+                    elevation = CardDefaults.cardElevation(
+                        defaultElevation = if (isSantaIlluminated) 9.dp else 5.dp
+                    )
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         ChristmasTreeGraphic(
                             ornaments = activeOrnaments,
                             compact = true,
+                            celebrationPulse = state.correctCount,
+                            santaGlowLevel = state.santaGlowLevel,
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Top-left live decoration counter pill
+                        // Top-left live decoration counter pill (pops on every hit!)
                         Surface(
-                            color = Color.Black.copy(alpha = 0.42f),
+                            color = if (isSantaIlluminated) {
+                                Color(0xFF92400E).copy(alpha = 0.72f)
+                            } else {
+                                Color.Black.copy(alpha = 0.42f)
+                            },
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(10.dp)
+                                .graphicsLayer {
+                                    scaleX = popScale
+                                    scaleY = popScale
+                                }
                         ) {
+                            val counterText = if (state.santaGlowLevel > 0) {
+                                "✨ 24 (+${state.santaGlowLevel})"
+                            } else {
+                                "🎄 ${state.treeDecorations} / ${ChristmasRewards.maxDecorations}"
+                            }
                             Text(
-                                text = "🎄 ${state.treeDecorations} / ${ChristmasRewards.maxDecorations}",
-                                color = Color.White,
+                                text = counterText,
+                                color = if (isSantaIlluminated) FestiveGoldSoft else Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                             )
                         }
 
-                        // Top-right next ornament preview pill
+                        // Top-right next ornament preview / Santa illumination pill
                         Surface(
-                            color = Color.Black.copy(alpha = 0.42f),
+                            color = if (isSantaIlluminated) {
+                                Color(0xFFB45309).copy(alpha = 0.78f)
+                            } else {
+                                Color.Black.copy(alpha = 0.42f)
+                            },
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(10.dp)
+                                .graphicsLayer {
+                                    if (isSantaIlluminated) {
+                                        scaleX = popScale
+                                        scaleY = popScale
+                                    }
+                                }
                         ) {
                             val badgeText = when {
                                 nextOrnament != null -> "Suivante : ${nextOrnament.emoji}"
-                                else -> "🎅 Complet !"
+                                state.santaGlowLevel > 0 -> "🌟 🎅 Éclat +${state.santaGlowLevel}"
+                                else -> "✨ 🎅 Illuminé !"
                             }
                             Text(
                                 text = badgeText,
-                                color = FestiveGoldSoft,
+                                color = if (isSantaIlluminated) Color(0xFFFFFBEB) else FestiveGoldSoft,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
                             )
+                        }
+
+                        // Floating rising celebration badge on every successful note increment
+                        val floatT = floatingProgress.value
+                        if (floatT < 0.99f && floatingBadgeText.isNotEmpty()) {
+                            val floatAlpha = when {
+                                floatT < 0.15f -> floatT / 0.15f
+                                floatT > 0.65f -> ((1f - floatT) / 0.35f).coerceIn(0f, 1f)
+                                else -> 1f
+                            }
+                            val floatOffsetPx = with(density) { (16.dp - 42.dp * floatT).toPx() }
+                            val floatScale = 0.88f + 0.16f * (1f - kotlin.math.abs(floatT - 0.25f)).coerceIn(0f, 1f)
+                            Surface(
+                                color = if (isSantaIlluminated) {
+                                    FestiveGoldBright.copy(alpha = 0.95f)
+                                } else {
+                                    PineGreen.copy(alpha = 0.92f)
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .graphicsLayer {
+                                        alpha = floatAlpha
+                                        translationY = floatOffsetPx
+                                        scaleX = floatScale
+                                        scaleY = floatScale
+                                    }
+                            ) {
+                                Text(
+                                    text = floatingBadgeText,
+                                    color = if (isSantaIlluminated) Color(0xFF78350F) else Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                                )
+                            }
                         }
 
                         // Bottom reset notice when ornaments fall off after a mistake

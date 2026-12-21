@@ -312,4 +312,45 @@ object ChristmasRewards {
 
     fun rankForBestDecorations(bestDecorations: Int): ElfRank =
         ranks.lastOrNull { bestDecorations >= it.minBestDecorations } ?: ranks.first()
+
+    /**
+     * Advances the 24-stage Christmas scene on a correct note, or resets everything to 0 on a mistake.
+     * Once all 24 stages are reached (Santa Claus illuminated), every subsequent consecutive correct
+     * note increments [SceneProgress.santaGlowLevel] (1, 2, 3...) to intensify Santa & sleigh's glow.
+     */
+    fun advanceScene(
+        currentDecorations: Int,
+        currentSantaGlowLevel: Int,
+        isCorrect: Boolean
+    ): SceneProgress {
+        if (!isCorrect) {
+            return SceneProgress(
+                decorations = 0,
+                santaGlowLevel = 0,
+                addedOrnament = null
+            )
+        }
+        val clampedCurrent = currentDecorations.coerceIn(0, maxDecorations)
+        return if (clampedCurrent < maxDecorations) {
+            val next = clampedCurrent + 1
+            SceneProgress(
+                decorations = next,
+                santaGlowLevel = 0,
+                addedOrnament = ornamentAddedAt(next)
+            )
+        } else {
+            SceneProgress(
+                decorations = maxDecorations,
+                santaGlowLevel = currentSantaGlowLevel.coerceAtLeast(0) + 1,
+                addedOrnament = null
+            )
+        }
+    }
 }
+
+data class SceneProgress(
+    val decorations: Int,
+    val santaGlowLevel: Int,
+    val addedOrnament: ChristmasOrnament?
+)
+
