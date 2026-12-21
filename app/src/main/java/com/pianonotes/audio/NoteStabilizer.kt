@@ -23,13 +23,13 @@ import kotlin.math.abs
  * 4. Pitch-jitter rejection: rejects drifting vocal pitch while accepting steady piano strings.
  */
 class NoteStabilizer(
-    private val targetStableFrames: Int = 5,
+    private val targetStableFrames: Int = 4,
     private val wrongNoteStableFrames: Int = 6,
     private val targetCentsTolerance: Float = 38f,
     private val wrongNoteCentsTolerance: Float = 30f,
     private val targetMaxJitterCents: Float = 11f,
-    private val wrongNoteMaxJitterCents: Float = 10f,
-    private val targetMinConfidence: Float = 0.90f,
+    private val wrongNoteMaxJitterCents: Float = 11f,
+    private val targetMinConfidence: Float = 0.86f,
     private val wrongNoteMinConfidence: Float = 0.92f,
     private val refractoryMs: Long = 340L,
     private val releaseSilentFrames: Int = 16

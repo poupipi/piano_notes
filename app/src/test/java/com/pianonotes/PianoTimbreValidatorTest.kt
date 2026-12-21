@@ -166,12 +166,15 @@ class PianoTimbreValidatorTest {
             verdicts.add(assessment.verdict)
             val isPiano = assessment.verdict == AudioSourceVerdict.PIANO
 
+            val allowBassAssist = targetMidi <= 58 &&
+                assessment.hasRecentPercussiveOnset &&
+                !assessment.speechContextActive
             val polyHit = poly.processBuffer(
                 samples = ring,
                 nowMs = nowMs,
                 rmsThreshold = rmsThreshold,
                 noiseFloorRms = noiseFloor,
-                requirePreviousNoteOverlap = true
+                requirePreviousNoteOverlap = !allowBassAssist
             )
             if (polyHit != null && hit == null) {
                 hit = polyHit
@@ -344,4 +347,44 @@ class PianoTimbreValidatorTest {
             lateSustainPianoFrames >= 10
         )
     }
+
+    @Test
+    fun acceptsAcousticSol3WithSoundboardBloomTabletMicRollOffAndInitialHammerTransient() {
+        // Real acoustic piano Sol3 (MIDI 55, 196 Hz) on a tablet mic:
+        // - 45 ms acoustic soundboard bloom (reaches peak across 4 hops)
+        // - Tablet microphone low-end roll-off (m1 attenuated to 0.40x vs m2 = 1.0, m3 = 0.65)
+        // - Brief 18 ms hammer impact transient at start
+        val sol3 = 55
+        val leadSamples = (sampleRate * 120) / 1000
+        val noteSamples = (sampleRate * 480) / 1000
+        val total = leadSamples + noteSamples
+        val f0 = midiFreq(sol3)
+        val rng = Random(303)
+
+        val pcm = FloatArray(total) { i ->
+            var v = (rng.nextDouble() * 2.0 - 1.0) * 0.005
+            if (i >= leadSamples) {
+                val t = (i - leadSamples).toDouble() / sampleRate.toDouble()
+                // 45 ms acoustic soundboard bloom followed by exponential string decay
+                val bloom = (1.0 - exp(-t / 0.018))
+                val decay = exp(-t / 1.25)
+                val env = bloom * decay
+                // Attenuated fundamental (tablet mic roll-off below 200 Hz) + strong 2nd/3rd harmonics
+                val tone = 0.42 * sin(2.0 * PI * f0 * t) +
+                    1.00 * sin(2.0 * PI * f0 * 2.0 * t) +
+                    0.65 * sin(2.0 * PI * f0 * 3.0 * t) +
+                    0.28 * sin(2.0 * PI * f0 * 4.0 * t)
+                // Brief 15 ms felt hammer thump
+                val hammerNoise = if (t < 0.015) (rng.nextDouble() * 2.0 - 1.0) * 0.08 * exp(-t / 0.006) else 0.0
+                v += (tone / 2.35) * 0.24 * env + hammerNoise
+            }
+            v.toFloat()
+        }
+
+        val (hit, verdicts) = runPipeline(pcm = pcm, targetMidi = sol3)
+        assertNotNull("Real acoustic Sol3 with 45ms soundboard bloom & tablet mic roll-off must be accepted", hit)
+        assertEquals(sol3, hit!!.midiNumber)
+        assertTrue(verdicts.contains(AudioSourceVerdict.PIANO))
+    }
 }
+

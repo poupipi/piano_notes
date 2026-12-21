@@ -75,6 +75,8 @@ data class DebugAudioStatus(
     val timbreStability: Float = 0f,
     val pitchJitterCents: Float = 0f,
     val noiseFloorRms: Float = 0.012f,
+    val rawYinHz: Float? = null,
+    val rawYinConfidence: Float = 0f,
     val isLegatoHit: Boolean = false
 )
 
@@ -309,6 +311,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     val debugStatus = resolveHeldDebugStatus(
                         assessment = assessment,
                         noiseFloorRms = noiseFloor,
+                        rawYinHz = frame.frequencyHz,
+                        rawYinConfidence = frame.confidence,
                         nowMs = now,
                         isLegatoHit = false
                     )
@@ -321,15 +325,19 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
                     if (currentState.isTransitioning) return@collect
 
-                    // Path A: Polyphonic Goertzel detector catches the target note ONLY during genuine
-                    // legato overlap while the previous piano key is still actively ringing.
-                    // Monophonic strikes always go through Path B (full YIN + PianoTimbreValidator + NoteStabilizer).
+                    // Path A: Polyphonic Goertzel detector catches the target note during genuine
+                    // legato overlap while the previous piano key is still ringing, AND assists on
+                    // low acoustic bass/tenor targets (C3..A#3, e.g. Sol3 on tablet mics with low-end
+                    // roll-off) ONLY when a clean percussive onset was detected outside speech context.
+                    val allowBassAssist = currentState.targetNote.midiNumber <= 58 &&
+                        assessment.hasRecentPercussiveOnset &&
+                        !assessment.speechContextActive
                     val polyHit = polyphonicDetector.processBuffer(
                         samples = buf,
                         nowMs = now,
                         rmsThreshold = threshold,
                         noiseFloorRms = noiseFloor,
-                        requirePreviousNoteOverlap = true
+                        requirePreviousNoteOverlap = !allowBassAssist
                     )
                     if (polyHit != null) {
                         val legatoDebug = resolveHeldDebugStatus(
@@ -338,8 +346,10 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                                 reason = AudioRejectionReason.NONE
                             ),
                             noiseFloorRms = noiseFloor,
+                            rawYinHz = frame.frequencyHz,
+                            rawYinConfidence = frame.confidence,
                             nowMs = now,
-                            isLegatoHit = true
+                            isLegatoHit = !allowBassAssist
                         )
                         _gameState.update { it.copy(debugAudioStatus = legatoDebug) }
                         handleDetectedNoteInGame(polyHit, now)
@@ -606,7 +616,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     val effectiveGate = maxOf(threshold, stabilizer.currentNoiseFloorRms * 2.0f)
                     val note = if (isPianoTimbre &&
                         frame.frequencyHz != null &&
-                        frame.confidence >= 0.90f &&
+                        frame.confidence >= 0.86f &&
                         frame.rms >= effectiveGate
                     ) {
                         DetectedNote.fromFrequency(frame.frequencyHz, frame.confidence)
@@ -616,6 +626,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     val debugStatus = resolveHeldDebugStatus(
                         assessment = assessment,
                         noiseFloorRms = stabilizer.currentNoiseFloorRms,
+                        rawYinHz = frame.frequencyHz,
+                        rawYinConfidence = frame.confidence,
                         nowMs = now,
                         isLegatoHit = false
                     )
@@ -642,6 +654,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private fun resolveHeldDebugStatus(
         assessment: TimbreAssessment,
         noiseFloorRms: Float,
+        rawYinHz: Float?,
+        rawYinConfidence: Float,
         nowMs: Long,
         isLegatoHit: Boolean
     ): DebugAudioStatus {
@@ -653,6 +667,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             timbreStability = assessment.timbreStability,
             pitchJitterCents = assessment.pitchJitterCents,
             noiseFloorRms = noiseFloorRms,
+            rawYinHz = rawYinHz,
+            rawYinConfidence = rawYinConfidence,
             isLegatoHit = isLegatoHit
         )
 

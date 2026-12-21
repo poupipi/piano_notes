@@ -294,14 +294,19 @@ private fun DebugAudioIndicator(status: DebugAudioStatus) {
                 color = fgColor,
                 textAlign = TextAlign.Center
             )
+            val yinInfo = if (status.rawYinHz != null) {
+                String.format(Locale.FRANCE, "YIN %.0fHz(%.2f)", status.rawYinHz, status.rawYinConfidence)
+            } else {
+                String.format(Locale.FRANCE, "YIN —(%.2f)", status.rawYinConfidence)
+            }
             val metricsLine = String.format(
                 Locale.FRANCE,
-                "DEBUG • Attaque %.1fx • Pureté %.1fx • Stabilité %d%% • Jitter %dc • Bruit %.3f",
+                "DEBUG • %s • Att %.1fx • Pur %.1fx • Stab %d%% • Jit %dc",
+                yinInfo,
                 status.onsetSharpness,
                 status.harmonicPurity,
                 (status.timbreStability * 100f).toInt(),
-                status.pitchJitterCents.toInt(),
-                status.noiseFloorRms
+                status.pitchJitterCents.toInt()
             )
             Text(
                 text = metricsLine,

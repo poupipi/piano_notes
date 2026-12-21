@@ -28,8 +28,8 @@ class PolyphonicTargetDetector(
     private val windowSize: Int = 4096,
     private val requiredStableFrames: Int = 4,
     private val refractoryMs: Long = 120L,
-    private val maxPitchDriftCents: Float = 12f,
-    private val minTimbreStability: Float = 0.90f
+    private val maxPitchDriftCents: Float = 14f,
+    private val minTimbreStability: Float = 0.84f
 ) {
     private val hannWindow = FloatArray(windowSize) { i ->
         (0.5 * (1.0 - cos(2.0 * PI * i / (windowSize - 1)))).toFloat()
@@ -157,14 +157,20 @@ class PolyphonicTargetDetector(
         // 1. STRICT FUNDAMENTAL PRESENCE CHECK (blocks octave-UP & 12th-UP false positives!)
         //    Example: Target is Fa3 (174.6 Hz) and child plays Fa4 (349.2 Hz).
         //    Fa4 has strong m2(Fa3) and m4(Fa3), but ZERO fundamental m1(Fa3) and ZERO m3(Fa3)!
-        val minFundamental = maxOf(0.015f, rmsThreshold * 0.36f)
+        val minFundamental = if (targetFreq < 210f) {
+            maxOf(0.011f, rmsThreshold * 0.28f)
+        } else {
+            maxOf(0.015f, rmsThreshold * 0.36f)
+        }
         if (m1 < minFundamental) {
             clearHitTracking()
             return null
         }
         // Fundamental m1 must be substantial compared to 2nd harmonic m2 (on a real piano note
-        // from C3..C5, m1/m2 is typically 0.7..2.5; on an octave-higher note m1/m2 is ~0.00–0.05!)
-        if (m2 > 0f && m1 < m2 * 0.32f) {
+        // on a tablet mic, bass strings may have slightly attenuated m1 ~0.3..1.5x m2; on an
+        // octave-higher note m1/m2 is ~0.00–0.05!)
+        val minM1ToM2Ratio = if (targetFreq < 210f) 0.24f else 0.32f
+        if (m2 > 0f && m1 < m2 * minM1ToM2Ratio) {
             clearHitTracking()
             return null
         }
@@ -219,7 +225,7 @@ class PolyphonicTargetDetector(
 
         // 4. Out-of-lobe sideband check (>= 22 Hz away from each harmonic) to reject broadband noise & breathy speech
         val sidebandFloor = sidebandFloorForFreq(targetFreq)
-        if (sidebandFloor > 0f && targetScore < sidebandFloor * 3.0f) {
+        if (sidebandFloor > 0f && targetScore < sidebandFloor * 2.7f) {
             clearHitTracking()
             return null
         }
@@ -341,7 +347,7 @@ class PolyphonicTargetDetector(
         m2: Float,
         m3: Float,
         m4: Float
-    ): Float = if (fundamentalHz < 190f) {
+    ): Float = if (fundamentalHz < 210f) {
         m1 * 0.05f + m2 * 0.45f + m3 * 0.35f + m4 * 0.15f
     } else {
         m1 * 0.24f + m2 * 0.36f + m3 * 0.27f + m4 * 0.13f

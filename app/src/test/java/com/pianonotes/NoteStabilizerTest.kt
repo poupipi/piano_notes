@@ -135,7 +135,7 @@ class NoteStabilizerTest {
         // Strong real piano strike on target Sol4 (RMS 0.18) succeeds cleanly!
         val pianoSol4 = PitchFrame(frequencyHz = sol4.frequencyHz, confidence = 0.97f, rms = 0.18f)
         var hit = null as com.pianonotes.model.DetectedNote?
-        for (i in 0 until 5) {
+        for (i in 0 until 4) {
             hit = stabilizer.processFrame(
                 frame = pianoSol4,
                 nowMs = 800L + i * 12L,
