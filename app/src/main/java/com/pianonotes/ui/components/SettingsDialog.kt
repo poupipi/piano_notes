@@ -12,19 +12,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.PackageInfoCompat
+import com.pianonotes.R
 import com.pianonotes.data.UserSettings
 import com.pianonotes.model.NoteNotationHelper
 import com.pianonotes.model.NoteNotationSystem
@@ -40,7 +46,7 @@ import com.pianonotes.ui.theme.SlateMuted
  * Compact configuration dialog allowing parents/children to choose between:
  * - French notation (Do, Ré, Mi, Fa, Sol, La, Si)
  * - German notation (C, D, E, F, G, A, H) with adorable animal figurines!
- * Plus toggle displaying the note name under the staff and haptic feedback.
+ * Plus toggle displaying the note name under the staff, haptic feedback, and installed app version.
  */
 @Composable
 fun SettingsDialog(
@@ -50,6 +56,8 @@ fun SettingsDialog(
     onToggleHaptics: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val installedVersion = rememberInstalledVersionLabel()
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -150,6 +158,16 @@ fun SettingsDialog(
                         onCheckedChange = onToggleHaptics
                     )
                 }
+
+                HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                Text(
+                    text = "Piano de Noël • $installedVersion",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SlateMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
@@ -158,6 +176,40 @@ fun SettingsDialog(
             }
         }
     )
+}
+
+@Composable
+fun rememberInstalledVersionLabel(): String {
+    val context = LocalContext.current
+    return remember(context) {
+        val pkgInfo = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }.getOrNull()
+        val commit = runCatching { context.getString(R.string.build_commit) }.getOrDefault("")
+        formatInstalledVersion(
+            versionName = pkgInfo?.versionName,
+            versionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it) },
+            buildCommit = commit
+        )
+    }
+}
+
+internal fun formatInstalledVersion(
+    versionName: String?,
+    versionCode: Long?,
+    buildCommit: String = ""
+): String {
+    val base = buildString {
+        append("Version ")
+        append(versionName?.takeIf { it.isNotBlank() } ?: "?")
+        if (versionCode != null && versionCode > 0L) {
+            append(" (")
+            append(versionCode)
+            append(")")
+        }
+    }
+    val cleanCommit = buildCommit.trim()
+    return if (cleanCommit.isNotEmpty()) "$base • $cleanCommit" else base
 }
 
 @Composable

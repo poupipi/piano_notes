@@ -208,4 +208,20 @@ class GameLogicTest {
             ) >= 1
         )
     }
+
+    @Test
+    fun formatsInstalledAppVersionWithAndWithoutCommitSha() {
+        assertEquals(
+            "Version 0.3.1 (7) • d7a56b0",
+            com.pianonotes.ui.components.formatInstalledVersion("0.3.1", 7L, "d7a56b0")
+        )
+        assertEquals(
+            "Version 0.3.1 (7)",
+            com.pianonotes.ui.components.formatInstalledVersion("0.3.1", 7L, "")
+        )
+        assertEquals(
+            "Version ?",
+            com.pianonotes.ui.components.formatInstalledVersion(null, null, "")
+        )
+    }
 }
