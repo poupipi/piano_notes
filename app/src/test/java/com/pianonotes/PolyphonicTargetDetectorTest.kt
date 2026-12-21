@@ -229,4 +229,51 @@ class PolyphonicTargetDetectorTest {
             )
         }
     }
+
+    @Test
+    fun rejectsGlidingSpokenVoiceAndEnforcesPreviousNoteOverlapWhenRequested() {
+        val silence = FloatArray(windowSize) { 0f }
+        val targetFa4 = 65
+
+        // 1. When requirePreviousNoteOverlap=true and no previous key is ringing, Path A must defer to Path B
+        val detOverlap = PolyphonicTargetDetector(refractoryMs = 100L)
+        detOverlap.onTargetChanged(targetMidi = targetFa4, previousNoteMidi = 60, nowMs = 0L)
+        detOverlap.processBuffer(silence, nowMs = 20L, rmsThreshold = 0.042f)
+        detOverlap.processBuffer(silence, nowMs = 60L, rmsThreshold = 0.042f)
+        val onlyFa4 = synthesizeChord(listOf(targetFa4 to 0.24f))
+        for (i in 0 until 8) {
+            assertNull(
+                "Path A must not bypass monophonic voice validator when previous key is not ringing",
+                detOverlap.processBuffer(
+                    samples = onlyFa4,
+                    nowMs = 150L + i * 12L,
+                    rmsThreshold = 0.042f,
+                    requirePreviousNoteOverlap = true
+                )
+            )
+        }
+
+        // 2. Gliding spoken pitch across Fa4 (-24c -> +24c) must be rejected even standalone
+        val detGlide = PolyphonicTargetDetector(refractoryMs = 100L)
+        detGlide.onTargetChanged(targetMidi = targetFa4, previousNoteMidi = null, nowMs = 0L)
+        detGlide.processBuffer(silence, nowMs = 20L, rmsThreshold = 0.042f)
+        detGlide.processBuffer(silence, nowMs = 60L, rmsThreshold = 0.042f)
+        val baseF = midiFreq(targetFa4)
+        val glideCents = doubleArrayOf(-24.0, -10.0, 4.0, 18.0, 26.0, 12.0, -6.0, -20.0)
+        for (idx in glideCents.indices) {
+            val f = baseF * 2.0.pow(glideCents[idx] / 1200.0)
+            val glidingVowel = FloatArray(windowSize) { i ->
+                val t = i.toDouble() / sampleRate.toDouble()
+                val tone = sin(2.0 * PI * f * t) +
+                    0.55 * sin(2.0 * PI * f * 2.0 * t) +
+                    0.30 * sin(2.0 * PI * f * 3.0 * t)
+                ((tone / 1.85) * 0.24).toFloat()
+            }
+            assertNull(
+                "Gliding spoken vowel across Fa4 must be rejected by pitch-drift check",
+                detGlide.processBuffer(glidingVowel, nowMs = 150L + idx * 12L, rmsThreshold = 0.042f)
+            )
+        }
+    }
 }
+

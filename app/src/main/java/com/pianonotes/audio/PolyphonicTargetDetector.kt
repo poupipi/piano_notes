@@ -26,8 +26,10 @@ import kotlin.math.sqrt
 class PolyphonicTargetDetector(
     private val sampleRate: Int = 44100,
     private val windowSize: Int = 4096,
-    private val requiredStableFrames: Int = 3,
-    private val refractoryMs: Long = 120L
+    private val requiredStableFrames: Int = 4,
+    private val refractoryMs: Long = 120L,
+    private val maxPitchDriftCents: Float = 14f,
+    private val minTimbreStability: Float = 0.84f
 ) {
     private val hannWindow = FloatArray(windowSize) { i ->
         (0.5 * (1.0 - cos(2.0 * PI * i / (windowSize - 1)))).toFloat()
@@ -42,6 +44,10 @@ class PolyphonicTargetDetector(
     private var baselineFundamental: Float = 0f
     private var baselineSamplesCollected: Int = 0
     private var stableHitFrames: Int = 0
+    private var minCandidateCents: Float = Float.MAX_VALUE
+    private var maxCandidateCents: Float = -Float.MAX_VALUE
+    private var prevHarmonicUnit = FloatArray(4)
+    private var hasPrevHarmonicUnit: Boolean = false
 
     fun reset() {
         currentTargetMidi = -1
@@ -50,7 +56,7 @@ class PolyphonicTargetDetector(
         baselineEnergy = 0f
         baselineFundamental = 0f
         baselineSamplesCollected = 0
-        stableHitFrames = 0
+        clearHitTracking()
     }
 
     /**
@@ -63,18 +69,25 @@ class PolyphonicTargetDetector(
         baselineEnergy = 0f
         baselineFundamental = 0f
         baselineSamplesCollected = 0
-        stableHitFrames = 0
+        clearHitTracking()
     }
 
     /**
      * Evaluates a mono PCM buffer of length [windowSize] (normalized in [-1f, 1f]) and
      * returns a [DetectedNote] matching [currentTargetMidi] only when the EXACT target
-     * pitch & octave is struck.
+     * pitch & octave is struck cleanly like a piano key.
+     *
+     * @param noiseFloorRms Adaptive ambient noise floor tracked by [NoteStabilizer].
+     * @param requirePreviousNoteOverlap When true, only allow triggering if [previousMidi]
+     *        is actively ringing (genuine legato overlap), preventing Path A from bypassing
+     *        monophonic onset/voice checks in silence.
      */
     fun processBuffer(
         samples: FloatArray,
         nowMs: Long,
-        rmsThreshold: Float
+        rmsThreshold: Float,
+        noiseFloorRms: Float = 0f,
+        requirePreviousNoteOverlap: Boolean = false
     ): DetectedNote? {
         val targetMidi = currentTargetMidi
         if (targetMidi < 0 || samples.size < windowSize) return null
@@ -106,7 +119,7 @@ class PolyphonicTargetDetector(
             baselineEnergy = if (baselineSamplesCollected == 0) targetScore else maxOf(baselineEnergy, targetScore)
             baselineFundamental = if (baselineSamplesCollected == 0) m1 else maxOf(baselineFundamental, m1)
             baselineSamplesCollected++
-            stableHitFrames = 0
+            clearHitTracking()
             return null
         }
 
@@ -118,23 +131,47 @@ class PolyphonicTargetDetector(
             baselineFundamental = baselineFundamental * 0.85f + m1 * 0.15f
         }
 
-        if (rms < rmsThreshold * 0.90f) {
-            stableHitFrames = 0
+        val effectiveRmsGate = maxOf(rmsThreshold * 0.95f, noiseFloorRms * 2.0f)
+        if (rms < effectiveRmsGate) {
+            clearHitTracking()
             return null
+        }
+
+        val minTargetScore = maxOf(0.012f, rmsThreshold * 0.32f)
+
+        // If monophonic timbre validator did NOT confirm a piano onset, only allow Path A
+        // when the previous piano key is genuinely still ringing (true legato overlap).
+        if (requirePreviousNoteOverlap) {
+            val prev = previousMidi
+            if (prev == null) {
+                clearHitTracking()
+                return null
+            }
+            val prevScore = harmonicScoreForMidi(prev)
+            if (prevScore < minTargetScore * 0.55f) {
+                clearHitTracking()
+                return null
+            }
         }
 
         // 1. STRICT FUNDAMENTAL PRESENCE CHECK (blocks octave-UP & 12th-UP false positives!)
         //    Example: Target is Fa3 (174.6 Hz) and child plays Fa4 (349.2 Hz).
         //    Fa4 has strong m2(Fa3) and m4(Fa3), but ZERO fundamental m1(Fa3) and ZERO m3(Fa3)!
-        val minFundamental = maxOf(0.015f, rmsThreshold * 0.36f)
+        val minFundamental = if (targetFreq < 210f) {
+            maxOf(0.011f, rmsThreshold * 0.28f)
+        } else {
+            maxOf(0.015f, rmsThreshold * 0.36f)
+        }
         if (m1 < minFundamental) {
-            stableHitFrames = 0
+            clearHitTracking()
             return null
         }
         // Fundamental m1 must be substantial compared to 2nd harmonic m2 (on a real piano note
-        // from C3..C5, m1/m2 is typically 0.7..2.5; on an octave-higher note m1/m2 is ~0.00–0.05!)
-        if (m2 > 0f && m1 < m2 * 0.32f) {
-            stableHitFrames = 0
+        // on a tablet mic, bass strings may have slightly attenuated m1 ~0.3..1.5x m2; on an
+        // octave-higher note m1/m2 is ~0.00–0.05!)
+        val minM1ToM2Ratio = if (targetFreq < 210f) 0.24f else 0.32f
+        if (m2 > 0f && m1 < m2 * minM1ToM2Ratio) {
+            clearHitTracking()
             return null
         }
         // Fundamental itself must also rise above its baseline unless previous note was an adjacent semitone
@@ -143,7 +180,7 @@ class PolyphonicTargetDetector(
             kotlin.math.abs(targetMidi - previousMidi!!) == 1 &&
             targetFreq < 190f
         if (!prevIsAdjacentLowSemitone && m1 < baselineFundamental * 2.0f + 0.006f) {
-            stableHitFrames = 0
+            clearHitTracking()
             return null
         }
 
@@ -159,7 +196,7 @@ class PolyphonicTargetDetector(
             // If the sub-octave fundamental is significant alongside its odd 3rd harmonic (or strong alone),
             // the player actually struck the octave BELOW the target!
             if (subOctaveM1 > m1 * 0.40f || (subOctaveM1 > m1 * 0.25f && subOctaveM3 > m1 * 0.18f)) {
-                stableHitFrames = 0
+                clearHitTracking()
                 return null
             }
         }
@@ -170,27 +207,26 @@ class PolyphonicTargetDetector(
             val subTwelfthM1 = goertzelMagnitude(targetFreq / 3f)
             val subTwelfthM2 = goertzelMagnitude((targetFreq * 2f) / 3f)
             if (subTwelfthM1 > m1 * 0.45f && subTwelfthM2 > m1 * 0.35f) {
-                stableHitFrames = 0
+                clearHitTracking()
                 return null
             }
         }
 
         // 3. Absolute minimum harmonic strength + fresh onset above baseline
-        val minTargetScore = maxOf(0.012f, rmsThreshold * 0.32f)
         if (targetScore < minTargetScore) {
-            stableHitFrames = 0
+            clearHitTracking()
             return null
         }
         val requiredAboveBaseline = maxOf(baselineEnergy * 2.2f + 0.006f, minTargetScore)
         if (targetScore < requiredAboveBaseline) {
-            stableHitFrames = 0
+            clearHitTracking()
             return null
         }
 
-        // 4. Out-of-lobe sideband check (>= 22 Hz away from each harmonic) to reject broadband noise
+        // 4. Out-of-lobe sideband check (>= 22 Hz away from each harmonic) to reject broadband noise & breathy speech
         val sidebandFloor = sidebandFloorForFreq(targetFreq)
-        if (sidebandFloor > 0f && targetScore < sidebandFloor * 2.6f) {
-            stableHitFrames = 0
+        if (sidebandFloor > 0f && targetScore < sidebandFloor * 2.7f) {
+            clearHitTracking()
             return null
         }
 
@@ -203,23 +239,95 @@ class PolyphonicTargetDetector(
             }
             val neighborScore = harmonicScoreForMidi(neighborMidi)
             if (targetScore < neighborScore * 1.55f) {
-                stableHitFrames = 0
+                clearHitTracking()
                 return null
             }
         }
 
+        // 6. Anti-voice pitch precision & drift check via 3-point Goertzel peak on 2nd harmonic
+        val estimatedCents = estimateCentsOffset(targetFreq * 2f)
+        val maxAllowedCents = if (prevIsAdjacentLowSemitone) 45f else 38f
+        if (kotlin.math.abs(estimatedCents) > maxAllowedCents) {
+            clearHitTracking()
+            return null
+        }
+
+        // 7. Anti-voice harmonic profile stability check (rejects rapidly moving vocal formants)
+        val norm = sqrt((m1 * m1 + m2 * m2 + m3 * m3 + m4 * m4).toDouble()).toFloat()
+        val currUnit = if (norm > 1e-6f) {
+            floatArrayOf(m1 / norm, m2 / norm, m3 / norm, m4 / norm)
+        } else {
+            floatArrayOf(0f, 0f, 0f, 0f)
+        }
+        if (hasPrevHarmonicUnit) {
+            val similarity = currUnit[0] * prevHarmonicUnit[0] +
+                currUnit[1] * prevHarmonicUnit[1] +
+                currUnit[2] * prevHarmonicUnit[2] +
+                currUnit[3] * prevHarmonicUnit[3]
+            if (similarity < minTimbreStability) {
+                clearHitTracking()
+                return null
+            }
+        }
+
+        val nextMinCents = minOf(minCandidateCents, estimatedCents)
+        val nextMaxCents = maxOf(maxCandidateCents, estimatedCents)
+        if (stableHitFrames > 0 && (nextMaxCents - nextMinCents) > maxPitchDriftCents) {
+            // Pitch is gliding (human speech/prosody) — restart stability window
+            stableHitFrames = 1
+            minCandidateCents = estimatedCents
+            maxCandidateCents = estimatedCents
+            currUnit.copyInto(prevHarmonicUnit)
+            hasPrevHarmonicUnit = true
+            return null
+        }
+
+        minCandidateCents = nextMinCents
+        maxCandidateCents = nextMaxCents
+        currUnit.copyInto(prevHarmonicUnit)
+        hasPrevHarmonicUnit = true
         stableHitFrames++
+
         if (stableHitFrames >= requiredStableFrames) {
-            stableHitFrames = 0
+            clearHitTracking()
             return DetectedNote(
                 midiNumber = targetMidi,
                 frequencyHz = targetFreq,
-                centsOffset = 0f,
+                centsOffset = estimatedCents,
                 confidence = 0.95f
             )
         }
 
         return null
+    }
+
+    private fun clearHitTracking() {
+        stableHitFrames = 0
+        minCandidateCents = Float.MAX_VALUE
+        maxCandidateCents = -Float.MAX_VALUE
+        hasPrevHarmonicUnit = false
+    }
+
+    /**
+     * Estimates sub-semitone cents offset around [probeFreqHz] using parabolic interpolation
+     * of three Goertzel probes spaced by +/-35 cents.
+     */
+    private fun estimateCentsOffset(probeFreqHz: Float): Float {
+        val stepCents = 35f
+        val factor = 2.0.pow(stepCents / 1200.0).toFloat()
+        val yLow = goertzelMagnitude(probeFreqHz / factor)
+        val yMid = goertzelMagnitude(probeFreqHz)
+        val yHigh = goertzelMagnitude(probeFreqHz * factor)
+        val denom = 2f * (2f * yMid - yLow - yHigh)
+        if (denom <= 1e-6f) {
+            return when {
+                yHigh > yMid && yHigh >= yLow -> stepCents
+                yLow > yMid && yLow > yHigh -> -stepCents
+                else -> 0f
+            }
+        }
+        val shift = ((yHigh - yLow) / denom).coerceIn(-1.2f, 1.2f)
+        return shift * stepCents
     }
 
     private fun harmonicScoreForMidi(midi: Int): Float {
@@ -239,7 +347,7 @@ class PolyphonicTargetDetector(
         m2: Float,
         m3: Float,
         m4: Float
-    ): Float = if (fundamentalHz < 190f) {
+    ): Float = if (fundamentalHz < 210f) {
         m1 * 0.05f + m2 * 0.45f + m3 * 0.35f + m4 * 0.15f
     } else {
         m1 * 0.24f + m2 * 0.36f + m3 * 0.27f + m4 * 0.13f

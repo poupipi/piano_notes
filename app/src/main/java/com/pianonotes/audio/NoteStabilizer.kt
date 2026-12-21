@@ -27,8 +27,8 @@ class NoteStabilizer(
     private val wrongNoteStableFrames: Int = 6,
     private val targetCentsTolerance: Float = 38f,
     private val wrongNoteCentsTolerance: Float = 30f,
-    private val targetMaxJitterCents: Float = 22f,
-    private val wrongNoteMaxJitterCents: Float = 14f,
+    private val targetMaxJitterCents: Float = 11f,
+    private val wrongNoteMaxJitterCents: Float = 11f,
     private val targetMinConfidence: Float = 0.86f,
     private val wrongNoteMinConfidence: Float = 0.92f,
     private val refractoryMs: Long = 340L,
@@ -90,30 +90,38 @@ class NoteStabilizer(
      *
      * @param targetMidi Expected target MIDI note (enables asymmetric strictness for wrong notes).
      * @param validMidiRange Allowed MIDI range for accepting non-target (wrong) notes.
+     * @param isPianoTimbre Verdict from [PianoTimbreValidator] (false rejects voice/non-piano audio
+     *        and allows the adaptive noise floor to absorb background speech).
      */
     fun processFrame(
         frame: PitchFrame,
         nowMs: Long,
         rmsThreshold: Float,
         targetMidi: Int? = null,
-        validMidiRange: IntRange = 45..75
+        validMidiRange: IntRange = 45..75,
+        isPianoTimbre: Boolean = true
     ): DetectedNote? {
         val prevRms = lastFrameRms
         lastFrameRms = frame.rms
 
-        // Update adaptive ambient noise floor whenever signal is quiet or non-musical/noisy
+        // Update adaptive ambient noise floor whenever signal is quiet, noisy, or rejected as speech
         val looksLikeAmbientNoise = frame.frequencyHz == null ||
             frame.confidence < targetMinConfidence ||
-            frame.rms < rmsThreshold
+            frame.rms < rmsThreshold ||
+            !isPianoTimbre
         if (looksLikeAmbientNoise) {
-            val alpha = if (frame.rms < noiseFloorRms) 0.15f else 0.04f
+            val alpha = when {
+                frame.rms < noiseFloorRms -> 0.15f
+                !isPianoTimbre -> 0.025f
+                else -> 0.04f
+            }
             noiseFloorRms = (noiseFloorRms * (1f - alpha) + frame.rms * alpha)
                 .coerceIn(0.004f, 0.09f)
         }
 
         val baseGateRms = maxOf(rmsThreshold, noiseFloorRms * 2.1f)
 
-        if (frame.rms < baseGateRms || frame.frequencyHz == null || frame.confidence < targetMinConfidence) {
+        if (!isPianoTimbre || frame.rms < baseGateRms || frame.frequencyHz == null || frame.confidence < targetMinConfidence) {
             clearCandidate()
             if (frame.rms < baseGateRms * 0.85f) {
                 consecutiveSilentFrames++
