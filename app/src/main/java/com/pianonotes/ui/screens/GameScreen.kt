@@ -1,5 +1,6 @@
 package com.pianonotes.ui.screens
 
+import android.content.pm.ApplicationInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -35,15 +36,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pianonotes.audio.AudioSourceVerdict
 import com.pianonotes.data.UserSettings
 import com.pianonotes.game.GameUiState
 import com.pianonotes.game.HintDirection
@@ -82,6 +86,10 @@ fun GameScreen(
 ) {
     // Keep smartphone screen awake while resting on the piano stand
     val view = LocalView.current
+    val context = LocalContext.current
+    val isDebugBuild = remember(context) {
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
@@ -138,6 +146,39 @@ fun GameScreen(
                         color = PineGreen,
                         trackColor = Color(0xFFE2E8F0)
                     )
+                    if (isDebugBuild) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val dbg = state.debugAudioStatus
+                        val (badgeBg, badgeFg, badgeText) = when (dbg.verdict) {
+                            AudioSourceVerdict.PIANO -> Triple(
+                                PineGreenSoft,
+                                PineGreen,
+                                if (dbg.isLegatoHit) "🎹 Legato" else "🎹 Piano"
+                            )
+                            AudioSourceVerdict.VOICE_OR_NOISE -> Triple(
+                                WarmAmberSoft,
+                                WarmAmber,
+                                "🗣️ ${dbg.reason.labelFr.ifBlank { "Voix ignorée" }}"
+                            )
+                            AudioSourceVerdict.SILENCE -> Triple(
+                                Color(0xFFF1F5F9),
+                                SlateMuted,
+                                "🔇 Calme"
+                            )
+                        }
+                        Surface(
+                            color = badgeBg,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeFg,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

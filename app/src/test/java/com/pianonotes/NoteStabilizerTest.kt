@@ -135,7 +135,7 @@ class NoteStabilizerTest {
         // Strong real piano strike on target Sol4 (RMS 0.18) succeeds cleanly!
         val pianoSol4 = PitchFrame(frequencyHz = sol4.frequencyHz, confidence = 0.97f, rms = 0.18f)
         var hit = null as com.pianonotes.model.DetectedNote?
-        for (i in 0 until 4) {
+        for (i in 0 until 5) {
             hit = stabilizer.processFrame(
                 frame = pianoSol4,
                 nowMs = 800L + i * 12L,
@@ -145,6 +145,47 @@ class NoteStabilizerTest {
         }
         assertNotNull(hit)
         assertEquals(sol4.midiNumber, hit!!.midiNumber)
+    }
+
+    @Test
+    fun rejectsDriftingHumanVoiceOnTargetNoteAndRespectsPianoTimbreGate() {
+        val stabilizer = NoteStabilizer()
+
+        // 1. Drifting voice right on target Sol4 (+/- 16 cents drift across 8 frames) must NOT validate
+        val centsDrift = floatArrayOf(-14f, -8f, -1f, 6f, 13f, 18f, 9f, -4f)
+        for (i in centsDrift.indices) {
+            val shiftedFreq = (sol4.frequencyHz * 2.0.pow(centsDrift[i] / 1200.0)).toFloat()
+            val frame = PitchFrame(frequencyHz = shiftedFreq, confidence = 0.95f, rms = 0.14f)
+            assertNull(
+                "Drifting human voice on target pitch must never validate target Sol4",
+                stabilizer.processFrame(
+                    frame = frame,
+                    nowMs = 100L + i * 12L,
+                    rmsThreshold = 0.042f,
+                    targetMidi = sol4.midiNumber
+                )
+            )
+        }
+
+        // 2. When timbre validator marks audio as non-piano (speech), NoteStabilizer blocks it
+        //    and lets the adaptive noise floor absorb the background voice level.
+        val floorBefore = stabilizer.currentNoiseFloorRms
+        val steadyVoiceOnTarget = PitchFrame(frequencyHz = sol4.frequencyHz, confidence = 0.96f, rms = 0.12f)
+        for (i in 0 until 10) {
+            assertNull(
+                "Non-piano timbre must be blocked even on exact target pitch",
+                stabilizer.processFrame(
+                    frame = steadyVoiceOnTarget,
+                    nowMs = 400L + i * 12L,
+                    rmsThreshold = 0.042f,
+                    targetMidi = sol4.midiNumber,
+                    isPianoTimbre = false
+                )
+            )
+        }
+        assert(stabilizer.currentNoiseFloorRms > floorBefore) {
+            "Expected background speech frames to raise adaptive noise floor"
+        }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.pianonotes.ui.screens
 
+import android.content.pm.ApplicationInfo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,29 +22,38 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pianonotes.audio.AudioSourceVerdict
 import com.pianonotes.data.UserSettings
 import com.pianonotes.game.CalibrationUiState
+import com.pianonotes.game.DebugAudioStatus
 import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.ui.components.MusicStaff
 import com.pianonotes.ui.components.StaffNoteHighlight
 import com.pianonotes.ui.theme.CardSurface
 import com.pianonotes.ui.theme.ChristmasRed
 import com.pianonotes.ui.theme.PineGreen
+import com.pianonotes.ui.theme.PineGreenSoft
 import com.pianonotes.ui.theme.SlateDark
 import com.pianonotes.ui.theme.SlateMuted
 import com.pianonotes.ui.theme.SnowyBackground
+import com.pianonotes.ui.theme.WarmAmber
+import com.pianonotes.ui.theme.WarmAmberSoft
 import java.util.Locale
 
 @Composable
@@ -55,6 +65,10 @@ fun CalibrationScreen(
     onToggleHaptics: (Boolean) -> Unit
 ) {
     val view = LocalView.current
+    val context = LocalContext.current
+    val isDebugBuild = remember(context) {
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
@@ -141,6 +155,11 @@ fun CalibrationScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = SlateMuted
                     )
+
+                    if (isDebugBuild) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        DebugAudioIndicator(status = state.debugAudioStatus)
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -236,3 +255,61 @@ fun CalibrationScreen(
         }
     }
 }
+
+@Composable
+private fun DebugAudioIndicator(status: DebugAudioStatus) {
+    val (bgColor, fgColor, title) = when (status.verdict) {
+        AudioSourceVerdict.PIANO -> Triple(
+            PineGreenSoft,
+            PineGreen,
+            if (status.isLegatoHit) "🎹 Piano validé (legato)" else "🎹 Piano validé"
+        )
+        AudioSourceVerdict.VOICE_OR_NOISE -> Triple(
+            WarmAmberSoft,
+            WarmAmber,
+            "🗣️ Voix / bruit ignoré • ${status.reason.labelFr.ifBlank { "rejeté" }}"
+        )
+        AudioSourceVerdict.SILENCE -> Triple(
+            Color(0xFFF1F5F9),
+            SlateMuted,
+            "🔇 Calme (en attente)"
+        )
+    }
+
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = fgColor,
+                textAlign = TextAlign.Center
+            )
+            val metricsLine = String.format(
+                Locale.FRANCE,
+                "DEBUG • Attaque %.1fx • Pureté %.1fx • Stabilité %d%% • Jitter %dc • Bruit %.3f",
+                status.onsetSharpness,
+                status.harmonicPurity,
+                (status.timbreStability * 100f).toInt(),
+                status.pitchJitterCents.toInt(),
+                status.noiseFloorRms
+            )
+            Text(
+                text = metricsLine,
+                fontSize = 11.sp,
+                color = SlateMuted,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+

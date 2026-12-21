@@ -4,9 +4,13 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pianonotes.audio.AudioRejectionReason
+import com.pianonotes.audio.AudioSourceVerdict
 import com.pianonotes.audio.MicrophoneEngine
 import com.pianonotes.audio.NoteStabilizer
+import com.pianonotes.audio.PianoTimbreValidator
 import com.pianonotes.audio.PolyphonicTargetDetector
+import com.pianonotes.audio.TimbreAssessment
 import com.pianonotes.data.PreferencesStore
 import com.pianonotes.data.UserSettings
 import com.pianonotes.model.ChristmasOrnament
@@ -63,6 +67,17 @@ enum class HintDirection {
     LOWER
 }
 
+data class DebugAudioStatus(
+    val verdict: AudioSourceVerdict = AudioSourceVerdict.SILENCE,
+    val reason: AudioRejectionReason = AudioRejectionReason.NONE,
+    val onsetSharpness: Float = 0f,
+    val harmonicPurity: Float = 0f,
+    val timbreStability: Float = 0f,
+    val pitchJitterCents: Float = 0f,
+    val noiseFloorRms: Float = 0.012f,
+    val isLegatoHit: Boolean = false
+)
+
 data class GameUiState(
     val mode: GameMode = GameMode.FREE_PRACTICE,
     val difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL,
@@ -81,7 +96,8 @@ data class GameUiState(
     val feedback: PlayFeedback = PlayFeedback.Idle,
     val isTransitioning: Boolean = false,
     val showHintName: Boolean = false,
-    val audioError: String? = null
+    val audioError: String? = null,
+    val debugAudioStatus: DebugAudioStatus = DebugAudioStatus()
 )
 
 data class CalibrationUiState(
@@ -89,7 +105,8 @@ data class CalibrationUiState(
     val currentRms: Float = 0f,
     val detectedNote: DetectedNote? = null,
     val isInPlayableRange: Boolean = false,
-    val audioError: String? = null
+    val audioError: String? = null,
+    val debugAudioStatus: DebugAudioStatus = DebugAudioStatus()
 )
 
 class PianoNotesViewModel(application: Application) : AndroidViewModel(application) {
@@ -99,6 +116,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private val noteGenerator = NoteGenerator()
     private val stabilizer = NoteStabilizer()
     private val polyphonicDetector = PolyphonicTargetDetector(refractoryMs = 120L)
+    private val timbreValidator = PianoTimbreValidator()
 
     private val _screen = MutableStateFlow<AppScreen>(AppScreen.Home)
     val screen: StateFlow<AppScreen> = _screen.asStateFlow()
@@ -123,6 +141,9 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private var noteShownAtMs: Long = 0L
     private var hadWrongAttemptOnCurrentNote: Boolean = false
     private val reactionTimesMs = mutableListOf<Long>()
+    private var debugStatusHoldUntilMs: Long = 0L
+    private var debugPianoHoldUntilMs: Long = 0L
+    private var lastHeldDebugStatus: DebugAudioStatus = DebugAudioStatus()
 
     private val christmasPraises = listOf(
         "Ho Ho Ho ! Bravo !",
@@ -163,6 +184,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         noteGenerator.reset(difficulty)
         stabilizer.reset()
         polyphonicDetector.reset()
+        timbreValidator.reset()
+        resetDebugAudioStatus()
         reactionTimesMs.clear()
         hadWrongAttemptOnCurrentNote = false
 
@@ -203,6 +226,9 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
     fun openCalibration() {
         stopAudioAndTimers()
+        stabilizer.reset()
+        timbreValidator.reset()
+        resetDebugAudioStatus()
         _calibrationState.value = CalibrationUiState()
         _screen.value = AppScreen.Calibration
         startCalibrationAudio()
@@ -260,36 +286,75 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 .collect { analysis ->
                     val frame = analysis.pitchFrame
                     val normalizedLevel = (frame.rms / 0.15f).coerceIn(0f, 1f)
-                    _gameState.update { it.copy(micLevel = normalizedLevel) }
-
-                    val currentState = _gameState.value
-                    if (currentState.isTransitioning) return@collect
+                    val buf = analysis.samples4096
+                    if (buf == null) {
+                        _gameState.update { it.copy(micLevel = normalizedLevel) }
+                        return@collect
+                    }
 
                     val now = SystemClock.elapsedRealtime()
                     val threshold = _settings.value.micSensitivityRms
+                    val currentState = _gameState.value
+                    val noiseFloor = stabilizer.currentNoiseFloorRms
 
-                    // Path A: Polyphonic Goertzel detector catches the target note EVEN during
-                    // legato overlap while the child's finger is still holding the previous key!
-                    val polyHit = analysis.samples4096?.let { buf ->
-                        polyphonicDetector.processBuffer(
-                            samples = buf,
-                            nowMs = now,
-                            rmsThreshold = threshold
+                    val assessment = timbreValidator.evaluate(
+                        samples = buf,
+                        pitchFrame = frame,
+                        nowMs = now,
+                        rmsThreshold = threshold,
+                        noiseFloorRms = noiseFloor,
+                        expectedMidi = currentState.targetNote.midiNumber
+                    )
+                    val isPianoTimbre = assessment.verdict == AudioSourceVerdict.PIANO
+                    val debugStatus = resolveHeldDebugStatus(
+                        assessment = assessment,
+                        noiseFloorRms = noiseFloor,
+                        nowMs = now,
+                        isLegatoHit = false
+                    )
+                    _gameState.update {
+                        it.copy(
+                            micLevel = normalizedLevel,
+                            debugAudioStatus = debugStatus
                         )
                     }
+
+                    if (currentState.isTransitioning) return@collect
+
+                    // Path A: Polyphonic Goertzel detector catches the target note ONLY during genuine
+                    // legato overlap while the previous piano key is still actively ringing.
+                    // Monophonic strikes always go through Path B (full YIN + PianoTimbreValidator + NoteStabilizer).
+                    val polyHit = polyphonicDetector.processBuffer(
+                        samples = buf,
+                        nowMs = now,
+                        rmsThreshold = threshold,
+                        noiseFloorRms = noiseFloor,
+                        requirePreviousNoteOverlap = true
+                    )
                     if (polyHit != null) {
+                        val legatoDebug = resolveHeldDebugStatus(
+                            assessment = assessment.copy(
+                                verdict = AudioSourceVerdict.PIANO,
+                                reason = AudioRejectionReason.NONE
+                            ),
+                            noiseFloorRms = noiseFloor,
+                            nowMs = now,
+                            isLegatoHit = true
+                        )
+                        _gameState.update { it.copy(debugAudioStatus = legatoDebug) }
                         handleDetectedNoteInGame(polyHit, now)
                         return@collect
                     }
 
-                    // Path B: Monophonic YIN + NoteStabilizer (handles both target hits and strict wrong notes)
+                    // Path B: Monophonic YIN + NoteStabilizer (gated by acoustic piano timbre validator)
                     val validRange = validMidiRangeFor(currentState.difficulty)
                     val detected = stabilizer.processFrame(
                         frame = frame,
                         nowMs = now,
                         rmsThreshold = threshold,
                         targetMidi = currentState.targetNote.midiNumber,
-                        validMidiRange = validRange
+                        validMidiRange = validRange,
+                        isPianoTimbre = isPianoTimbre
                     ) ?: return@collect
 
                     handleDetectedNoteInGame(detected, now)
@@ -509,24 +574,111 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 .collect { analysis ->
                     val frame = analysis.pitchFrame
                     val normalized = (frame.rms / 0.18f).coerceIn(0f, 1f)
-                    val note = if (frame.frequencyHz != null &&
-                        frame.confidence >= 0.88f &&
-                        frame.rms >= _settings.value.micSensitivityRms
+                    val buf = analysis.samples4096
+                    if (buf == null) {
+                        _calibrationState.update {
+                            it.copy(micLevel = normalized, currentRms = frame.rms, audioError = null)
+                        }
+                        return@collect
+                    }
+
+                    val now = SystemClock.elapsedRealtime()
+                    val threshold = _settings.value.micSensitivityRms
+                    val noiseFloor = stabilizer.currentNoiseFloorRms
+                    val assessment = timbreValidator.evaluate(
+                        samples = buf,
+                        pitchFrame = frame,
+                        nowMs = now,
+                        rmsThreshold = threshold,
+                        noiseFloorRms = noiseFloor
+                    )
+                    val isPianoTimbre = assessment.verdict == AudioSourceVerdict.PIANO
+
+                    // Keep adaptive noise floor updated during calibration just like in-game
+                    stabilizer.processFrame(
+                        frame = frame,
+                        nowMs = now,
+                        rmsThreshold = threshold,
+                        targetMidi = null,
+                        isPianoTimbre = isPianoTimbre
+                    )
+
+                    val effectiveGate = maxOf(threshold, stabilizer.currentNoiseFloorRms * 2.0f)
+                    val note = if (isPianoTimbre &&
+                        frame.frequencyHz != null &&
+                        frame.confidence >= 0.90f &&
+                        frame.rms >= effectiveGate
                     ) {
                         DetectedNote.fromFrequency(frame.frequencyHz, frame.confidence)
                     } else {
                         null
                     }
+                    val debugStatus = resolveHeldDebugStatus(
+                        assessment = assessment,
+                        noiseFloorRms = stabilizer.currentNoiseFloorRms,
+                        nowMs = now,
+                        isLegatoHit = false
+                    )
                     _calibrationState.update {
                         it.copy(
                             micLevel = normalized,
                             currentRms = frame.rms,
                             detectedNote = note,
                             isInPlayableRange = note?.calibrationStaffNote != null,
-                            audioError = null
+                            audioError = null,
+                            debugAudioStatus = debugStatus
                         )
                     }
                 }
+        }
+    }
+
+    private fun resetDebugAudioStatus() {
+        debugStatusHoldUntilMs = 0L
+        debugPianoHoldUntilMs = 0L
+        lastHeldDebugStatus = DebugAudioStatus()
+    }
+
+    private fun resolveHeldDebugStatus(
+        assessment: TimbreAssessment,
+        noiseFloorRms: Float,
+        nowMs: Long,
+        isLegatoHit: Boolean
+    ): DebugAudioStatus {
+        val current = DebugAudioStatus(
+            verdict = assessment.verdict,
+            reason = assessment.reason,
+            onsetSharpness = assessment.onsetSharpness,
+            harmonicPurity = assessment.harmonicPurity,
+            timbreStability = assessment.timbreStability,
+            pitchJitterCents = assessment.pitchJitterCents,
+            noiseFloorRms = noiseFloorRms,
+            isLegatoHit = isLegatoHit
+        )
+
+        return when (assessment.verdict) {
+            AudioSourceVerdict.PIANO -> {
+                lastHeldDebugStatus = current
+                debugStatusHoldUntilMs = nowMs + 900L
+                debugPianoHoldUntilMs = nowMs + 450L
+                current
+            }
+            AudioSourceVerdict.VOICE_OR_NOISE -> {
+                if (nowMs < debugPianoHoldUntilMs) {
+                    lastHeldDebugStatus.copy(noiseFloorRms = noiseFloorRms)
+                } else {
+                    lastHeldDebugStatus = current
+                    debugStatusHoldUntilMs = nowMs + 900L
+                    current
+                }
+            }
+            AudioSourceVerdict.SILENCE -> {
+                if (nowMs < debugStatusHoldUntilMs) {
+                    lastHeldDebugStatus.copy(noiseFloorRms = noiseFloorRms)
+                } else {
+                    current
+                }
+            }
         }
     }
 
