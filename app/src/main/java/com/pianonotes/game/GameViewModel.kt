@@ -73,6 +73,7 @@ data class GameUiState(
     val correctCount: Int = 0,
     val wrongAttempts: Int = 0,
     val treeDecorations: Int = 0,
+    val santaGlowLevel: Int = 0,
     val peakTreeDecorations: Int = 0,
     val lastReactionMs: Long? = null,
     val remainingSeconds: Int? = null,
@@ -315,13 +316,15 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             val newCorrectCount = state.correctCount + 1
             val newBestStreak = maxOf(state.bestStreak, award.newStreak)
 
-            // Decorate the tree +1 ornament per consecutive correct note (up to 12)!
-            val newDecorations = (state.treeDecorations + 1).coerceAtMost(ChristmasRewards.maxDecorations)
-            val addedOrnament = if (newDecorations > state.treeDecorations) {
-                ChristmasRewards.ornamentAddedAt(newDecorations)
-            } else {
-                null
-            }
+            // Advance the 24-stage Christmas scene; once at 24, every subsequent hit intensifies Santa's glow!
+            val progress = ChristmasRewards.advanceScene(
+                currentDecorations = state.treeDecorations,
+                currentSantaGlowLevel = state.santaGlowLevel,
+                isCorrect = true
+            )
+            val newDecorations = progress.decorations
+            val newSantaGlowLevel = progress.santaGlowLevel
+            val addedOrnament = progress.addedOrnament
             val newPeakDecorations = maxOf(state.peakTreeDecorations, newDecorations)
 
             stabilizer.onTargetAdvanced(target.midiNumber, nowMs)
@@ -337,7 +340,11 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
 
-            val praise = christmasPraises[newCorrectCount % christmasPraises.size]
+            val praise = when {
+                addedOrnament?.id == "santa_claus" -> "✨ Le Père Noël s'illumine ! 🎅"
+                newSantaGlowLevel > 0 -> "✨ Éclat magique +$newSantaGlowLevel ! 🎅"
+                else -> christmasPraises[newCorrectCount % christmasPraises.size]
+            }
             val notation = _settings.value.notationSystem
             val hitLabel = if (notation == NoteNotationSystem.GERMAN) {
                 "${target.germanMascot.emoji} ${target.displayName(notation)} (${target.germanMascot.animalName})"
@@ -352,6 +359,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     bestStreak = newBestStreak,
                     correctCount = newCorrectCount,
                     treeDecorations = newDecorations,
+                    santaGlowLevel = newSantaGlowLevel,
                     peakTreeDecorations = newPeakDecorations,
                     lastReactionMs = reactionMs,
                     isTransitioning = true,
@@ -394,9 +402,14 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
         } else {
-            // Wrong note: RESET tree decorations back to 0!
+            // Wrong note: RESET tree decorations and Santa glow back to 0!
             hadWrongAttemptOnCurrentNote = true
             val treeWasReset = state.treeDecorations > 0
+            val resetProgress = ChristmasRewards.advanceScene(
+                currentDecorations = state.treeDecorations,
+                currentSantaGlowLevel = state.santaGlowLevel,
+                isCorrect = false
+            )
             val direction = if (detected.midiNumber < target.midiNumber) {
                 HintDirection.HIGHER
             } else {
@@ -413,7 +426,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             _gameState.update {
                 it.copy(
                     streak = 0,
-                    treeDecorations = 0,
+                    treeDecorations = resetProgress.decorations,
+                    santaGlowLevel = resetProgress.santaGlowLevel,
                     wrongAttempts = it.wrongAttempts + 1,
                     feedback = PlayFeedback.Wrong(
                         playedLabel = detected.fullLabel(_settings.value.notationSystem),

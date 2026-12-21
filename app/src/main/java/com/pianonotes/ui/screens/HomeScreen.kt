@@ -287,7 +287,17 @@ fun HomeScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = com.pianonotes.ui.components.rememberInstalledVersionLabel(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 12.sp,
+                    color = SlateMuted.copy(alpha = 0.75f),
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }

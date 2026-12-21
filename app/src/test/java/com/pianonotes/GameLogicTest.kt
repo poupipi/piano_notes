@@ -117,6 +117,46 @@ class GameLogicTest {
     }
 
     @Test
+    fun sceneProgressionIlluminatesSantaAt24IntensifiesGlowAfterwardsAndResetsOnMistake() {
+        var decorations = 0
+        var glowLevel = 0
+
+        // Notes 1..23 advance decorations with santaGlowLevel = 0
+        for (expected in 1..23) {
+            val next = ChristmasRewards.advanceScene(decorations, glowLevel, isCorrect = true)
+            assertEquals(expected, next.decorations)
+            assertEquals(0, next.santaGlowLevel)
+            assertEquals(ChristmasRewards.ornamentAddedAt(expected)?.id, next.addedOrnament?.id)
+            decorations = next.decorations
+            glowLevel = next.santaGlowLevel
+        }
+
+        // Note 24 unlocks Santa Claus illuminated (glowLevel = 0)
+        val at24 = ChristmasRewards.advanceScene(decorations, glowLevel, isCorrect = true)
+        assertEquals(24, at24.decorations)
+        assertEquals(0, at24.santaGlowLevel)
+        assertEquals("santa_claus", at24.addedOrnament?.id)
+        decorations = at24.decorations
+        glowLevel = at24.santaGlowLevel
+
+        // Subsequent notes 25, 26, 27 keep decorations at 24 and intensify santaGlowLevel (1, 2, 3)
+        for (expectedGlow in 1..3) {
+            val extra = ChristmasRewards.advanceScene(decorations, glowLevel, isCorrect = true)
+            assertEquals(24, extra.decorations)
+            assertEquals(expectedGlow, extra.santaGlowLevel)
+            assertNull(extra.addedOrnament)
+            decorations = extra.decorations
+            glowLevel = extra.santaGlowLevel
+        }
+
+        // Any wrong note resets both decorations and santaGlowLevel back to 0
+        val reset = ChristmasRewards.advanceScene(decorations, glowLevel, isCorrect = false)
+        assertEquals(0, reset.decorations)
+        assertEquals(0, reset.santaGlowLevel)
+        assertNull(reset.addedOrnament)
+    }
+
+    @Test
     fun germanNotationMapsNotesToCDEFGAHWithAnimalMascots() {
         val notes = NoteCatalog.trebleNaturalNotes
         val do4 = notes.first { it.id == "T_DO4" }
@@ -166,6 +206,22 @@ class GameLogicTest {
                 accuracyPercent = 40,
                 averageReactionMs = 6000L
             ) >= 1
+        )
+    }
+
+    @Test
+    fun formatsInstalledAppVersionWithAndWithoutCommitSha() {
+        assertEquals(
+            "Version 0.3.1 (7) • d7a56b0",
+            com.pianonotes.ui.components.formatInstalledVersion("0.3.1", 7L, "d7a56b0")
+        )
+        assertEquals(
+            "Version 0.3.1 (7)",
+            com.pianonotes.ui.components.formatInstalledVersion("0.3.1", 7L, "")
+        )
+        assertEquals(
+            "Version ?",
+            com.pianonotes.ui.components.formatInstalledVersion(null, null, "")
         )
     }
 }
