@@ -210,20 +210,35 @@ class GameLogicTest {
     }
 
     @Test
-    fun twoHandNoteGeneratorEnforcesClefIntervalAndNoRepeatInvariants() {
+    fun twoHandNoteGeneratorEnforcesHarmoniousIntervalsCleanSpellingAndCoverage() {
+        val allowedSemitones = setOf(3, 4, 5, 7, 8, 9, 15, 16, 17, 20, 21)
         for (level in DifficultyLevel.entries) {
             val allPairs = com.pianonotes.game.TwoHandNoteGenerator.pairsForLevel(level)
-            assertTrue("Level $level should produce valid two-hand pairs", allPairs.size >= 10)
+            assertTrue("Level $level should produce valid harmonious pairs", allPairs.size >= 12)
             for (pair in allPairs) {
                 assertEquals(Clef.BASS, pair.bassNote.clef)
                 assertTrue("Bass note must be below C4", pair.bassNote.midiNumber < 60)
                 assertEquals(Clef.TREBLE, pair.trebleNote.clef)
                 assertTrue("Treble note must be >= C4", pair.trebleNote.midiNumber >= 60)
+
                 val interval = pair.trebleNote.midiNumber - pair.bassNote.midiNumber
-                assertTrue("Interval must be >= 3 semitones", interval >= 3)
-                assertNotEquals("Exact octave (12) excluded to avoid harmonic overlap", 12, interval)
-                assertNotEquals("Exact twelfth (19) excluded to avoid harmonic overlap", 19, interval)
+                assertTrue(
+                    "Interval $interval (${pair.bassNote.id} + ${pair.trebleNote.id}) must be consonant",
+                    interval in allowedSemitones
+                )
+                assertTrue(
+                    "Must never mix sharp and flat across hands (${pair.bassNote.id} + ${pair.trebleNote.id})",
+                    !(pair.bassNote.accidental == Accidental.SHARP && pair.trebleNote.accidental == Accidental.FLAT) &&
+                        !(pair.bassNote.accidental == Accidental.FLAT && pair.trebleNote.accidental == Accidental.SHARP)
+                )
             }
+
+            // Every MIDI pitch in Bass (< C4) and Treble (>= C4) for this level must appear in at least one pair
+            val levelNotes = NoteCatalog.notesForLevel(level)
+            val expectedBassMidis = levelNotes.filter { it.clef == Clef.BASS && it.midiNumber < 60 }.map { it.midiNumber }.toSet()
+            val expectedTrebleMidis = levelNotes.filter { it.clef == Clef.TREBLE && it.midiNumber >= 60 }.map { it.midiNumber }.toSet()
+            assertEquals(expectedBassMidis, allPairs.map { it.bassNote.midiNumber }.toSet())
+            assertEquals(expectedTrebleMidis, allPairs.map { it.trebleNote.midiNumber }.toSet())
 
             val generator = com.pianonotes.game.TwoHandNoteGenerator(Random(level.levelNumber * 31))
             generator.reset(level)
@@ -241,6 +256,22 @@ class GameLogicTest {
                 prevRight = next.trebleNote.midiNumber
             }
         }
+
+        // Level 1 must contain exactly the 12 classical consonant pairs (no tritone Si3+Fa4 or 7ths)
+        val level1Pairs = com.pianonotes.game.TwoHandNoteGenerator.pairsForLevel(DifficultyLevel.LEVEL_1_F3_G4_NATURAL)
+        assertEquals(12, level1Pairs.size)
+        assertTrue(level1Pairs.none { it.bassNote.id == "B_SI3" && it.trebleNote.id == "T_FA4" })
+        assertTrue(level1Pairs.none { it.bassNote.id == "B_FA3" && it.trebleNote.id == "T_MI4" })
+
+        // Level 2 must reject visually awkward enharmonic intervals (e.g. Fa#3 + Reb4, Lab3 + Mi4, Sol#3 + Fa4)
+        // while keeping orthographically clean ones (e.g. Fa#3 + Do#4, Solb3 + Reb4, Sol#3 + Mi4)
+        val level2Pairs = com.pianonotes.game.TwoHandNoteGenerator.pairsForLevel(DifficultyLevel.LEVEL_2_F3_G4_ACCIDENTALS)
+        assertTrue(level2Pairs.none { it.bassNote.id == "B_FA3_SHARP" && it.trebleNote.id == "T_RE4_FLAT" })
+        assertTrue(level2Pairs.none { it.bassNote.id == "B_LA3_FLAT" && it.trebleNote.id == "T_MI4" })
+        assertTrue(level2Pairs.none { it.bassNote.id == "B_SOL3_SHARP" && it.trebleNote.id == "T_FA4" })
+        assertTrue(level2Pairs.any { it.bassNote.id == "B_FA3_SHARP" && it.trebleNote.id == "T_DO4_SHARP" })
+        assertTrue(level2Pairs.any { it.bassNote.id == "B_SOL3_FLAT" && it.trebleNote.id == "T_RE4_FLAT" })
+        assertTrue(level2Pairs.any { it.bassNote.id == "B_SOL3_SHARP" && it.trebleNote.id == "T_MI4" })
     }
 
     @Test

@@ -63,9 +63,15 @@ data class TwoHandPair(
 )
 
 /**
- * Generates comfortable simultaneous two-hand pairs (Bass Clef < C4 + Treble Clef >= C4)
- * for any [DifficultyLevel], excluding exact octaves (12 semitones) and twelfths (19 semitones)
- * to prevent acoustic piano harmonic collisions, and avoiding consecutive repeats on either hand.
+ * Generates comfortable, harmonious simultaneous two-hand pairs (Bass Clef < C4 + Treble Clef >= C4)
+ * for any [DifficultyLevel]:
+ * - Keeps only classical consonances: minor/major 3rds, perfect 4ths, perfect 5ths, minor/major 6ths,
+ *   and their compound equivalents at Level 3 (10ths, 11ths, 13ths), while excluding exact octaves (12)
+ *   and twelfths (19) to prevent acoustic piano harmonic collisions.
+ * - Enforces orthographic interval spelling via `(semitones, diatonicSteps)` and avoids mixing
+ *   sharps (`♯`) and flats (`♭`) across hands so pairs are never visually awkward (e.g. `Fa♯3 + Do♯4`
+ *   is allowed, whereas `Fa♯3 + Ré♭4` is rejected).
+ * - Avoids consecutive repeats on either hand.
  */
 class TwoHandNoteGenerator(
     private val random: Random = Random.Default
@@ -126,6 +132,53 @@ class TwoHandNoteGenerator(
     }
 
     companion object {
+        /**
+         * Allowed harmonious intervals expressed as `(semitones, diatonicSteps)`:
+         * - 3rds (3/4, step 2), perfect 4th (5, step 3), perfect 5th (7, step 4), 6ths (8/9, step 5)
+         * - Compound equivalents for Level 3: 10ths (15/16, step 9), 11th (17, step 10), 13ths (20/21, step 12)
+         * Matching both semitones and diatonic steps simultaneously guarantees consonance to the ear
+         * AND standard musical spelling on the grand staff (no diminished 6ths / augmented 5ths).
+         */
+        private val HARMONIOUS_INTERVALS: Set<Pair<Int, Int>> = setOf(
+            3 to 2,   // minor 3rd
+            4 to 2,   // major 3rd
+            5 to 3,   // perfect 4th
+            7 to 4,   // perfect 5th
+            8 to 5,   // minor 6th
+            9 to 5,   // major 6th
+            15 to 9,  // minor 10th
+            16 to 9,  // major 10th
+            17 to 10, // perfect 11th
+            20 to 12, // minor 13th
+            21 to 12  // major 13th
+        )
+
+        private val DIATONIC_INDEX_BY_FRENCH_BASE: Map<String, Int> = mapOf(
+            "Do" to 0,
+            "Ré" to 1,
+            "Mi" to 2,
+            "Fa" to 3,
+            "Sol" to 4,
+            "La" to 5,
+            "Si" to 6
+        )
+
+        fun diatonicPosition(note: StaffNote): Int =
+            note.octave * 7 + (DIATONIC_INDEX_BY_FRENCH_BASE[note.baseFrenchName] ?: 0)
+
+        fun isHarmoniousPair(bass: StaffNote, treble: StaffNote): Boolean {
+            if ((bass.accidental == com.pianonotes.model.Accidental.SHARP &&
+                    treble.accidental == com.pianonotes.model.Accidental.FLAT) ||
+                (bass.accidental == com.pianonotes.model.Accidental.FLAT &&
+                    treble.accidental == com.pianonotes.model.Accidental.SHARP)
+            ) {
+                return false
+            }
+            val semitones = treble.midiNumber - bass.midiNumber
+            val diatonicSteps = diatonicPosition(treble) - diatonicPosition(bass)
+            return (semitones to diatonicSteps) in HARMONIOUS_INTERVALS
+        }
+
         fun pairsForLevel(level: DifficultyLevel): List<TwoHandPair> {
             val notes = NoteCatalog.notesForLevel(level)
             val bassNotes = notes.filter { it.clef == com.pianonotes.model.Clef.BASS && it.midiNumber < 60 }
@@ -133,9 +186,7 @@ class TwoHandNoteGenerator(
             val pairs = mutableListOf<TwoHandPair>()
             for (bass in bassNotes) {
                 for (treble in trebleNotes) {
-                    val interval = treble.midiNumber - bass.midiNumber
-                    // Keep comfortable hand separation (>= minor 3rd) and exclude exact octave/12th harmonics
-                    if (interval >= 3 && interval != 12 && interval != 19) {
+                    if (isHarmoniousPair(bass, treble)) {
                         pairs.add(TwoHandPair(bassNote = bass, trebleNote = treble))
                     }
                 }
