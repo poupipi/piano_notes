@@ -77,15 +77,18 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
     var showPermissionDeniedDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
-    // Pause audio capture automatically when the app goes to background
+    // Pause audio capture automatically when the app goes to background (NOT on screen rotation!)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                when (viewModel.screen.value) {
-                    is AppScreen.Game,
-                    is AppScreen.Calibration -> viewModel.returnHome()
-                    is AppScreen.ScorePlay -> viewModel.returnToScoreLibrary()
-                    else -> Unit
+                val isConfigChange = (context as? android.app.Activity)?.isChangingConfigurations == true
+                if (!isConfigChange) {
+                    when (viewModel.screen.value) {
+                        is AppScreen.Game,
+                        is AppScreen.Calibration -> viewModel.returnHome()
+                        is AppScreen.ScorePlay -> viewModel.returnToScoreLibrary()
+                        else -> Unit
+                    }
                 }
             }
         }

@@ -93,10 +93,12 @@ fun ScorePlayScreen(
         onDispose { view.keepScreenOn = false }
     }
 
-    // Automatically default to 3 measures on wide / landscape tablet screens, 2 on narrow screens
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    LaunchedEffect(state.piece?.id, screenWidthDp >= 600) {
-        val recommended = if (screenWidthDp >= 600) 3 else 2
+    // Automatically switch between 4 measures in landscape and 2 measures in portrait!
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+        configuration.screenWidthDp >= 600
+    LaunchedEffect(state.piece?.id, isLandscape) {
+        val recommended = if (isLandscape) 4 else 2
         if (state.measuresPerPage != recommended) {
             onMeasuresPerPageChange(recommended)
         }
@@ -170,8 +172,12 @@ fun ScorePlayScreen(
                         )
                     }
 
-                    // Toggle 2 vs 3 measures per block
-                    val nextMpp = if (state.measuresPerPage == 2) 3 else 2
+                    // Toggle 2 / 3 / 4 measures per block
+                    val nextMpp = when (state.measuresPerPage) {
+                        2 -> 3
+                        3 -> 4
+                        else -> 2
+                    }
                     Surface(
                         onClick = { onMeasuresPerPageChange(nextMpp) },
                         color = FestiveGoldSoft,
@@ -464,7 +470,7 @@ fun ScorePlayScreen(
                             rightHandMatched = state.rightHandMatched,
                             isWrongHint = state.feedback is ScorePlayFeedback.GentleHint,
                             completed = state.completed,
-                            height = 286.dp
+                            height = if (isLandscape) 244.dp else 286.dp
                         )
 
                         // Active note name caption under the staff (respects French / German + mascot settings)

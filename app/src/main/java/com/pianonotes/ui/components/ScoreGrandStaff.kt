@@ -77,7 +77,7 @@ fun ScoreGrandStaff(
             .height(height)
     ) {
         val visibleStart = pageStartMeasureIndex.coerceIn(0, (piece.measures.size - 1).coerceAtLeast(0))
-        val visibleEnd = (visibleStart + measuresPerPage.coerceIn(2, 3)).coerceAtMost(piece.measures.size)
+        val visibleEnd = (visibleStart + measuresPerPage.coerceIn(2, 4)).coerceAtMost(piece.measures.size)
         val visibleMeasures = piece.measures.subList(visibleStart, visibleEnd)
         if (visibleMeasures.isEmpty()) return@Canvas
 
@@ -95,8 +95,8 @@ fun ScoreGrandStaff(
         val staffLineStroke = (lineSpacing * 0.088f).coerceAtLeast(1.5f)
         val staffLineColor = Color(0xFF334155)
 
-        val bracePadding = (lineSpacing * 2.1f).coerceAtLeast(size.width * 0.042f)
-        val rightPadding = (lineSpacing * 0.85f).coerceAtLeast(size.width * 0.02f)
+        val bracePadding = (lineSpacing * 2.1f).coerceAtLeast(size.width * 0.032f)
+        val rightPadding = (lineSpacing * 0.75f).coerceAtLeast(size.width * 0.015f)
         val staffLeft = bracePadding
         val staffRight = size.width - rightPadding
 
@@ -236,8 +236,9 @@ fun ScoreGrandStaff(
             // Place steps cleanly across the measure (blending rhythmic position + even readability)
             val steps = measure.steps
             if (steps.isEmpty()) continue
-            val padLeft = (lineSpacing * 1.35f).coerceAtMost(measureWidth * 0.22f)
-            val padRight = (lineSpacing * 1.25f).coerceAtMost(measureWidth * 0.20f)
+            val isDenseFourMeasures = visibleMeasures.size >= 4
+            val padLeft = (lineSpacing * if (isDenseFourMeasures) 1.05f else 1.35f).coerceAtMost(measureWidth * 0.18f)
+            val padRight = (lineSpacing * if (isDenseFourMeasures) 0.95f else 1.25f).coerceAtMost(measureWidth * 0.16f)
             val usableWidth = (measureWidth - padLeft - padRight).coerceAtLeast(lineSpacing)
 
             for ((stepIdx, step) in steps.withIndex()) {

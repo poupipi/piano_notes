@@ -146,7 +146,7 @@ data class ScorePlayUiState(
 
     val pageStartMeasureIndex: Int
         get() {
-            val mpp = measuresPerPage.coerceIn(2, 3)
+            val mpp = measuresPerPage.coerceIn(2, 4)
             return (activeMeasureIndex / mpp) * mpp
         }
 }
@@ -937,7 +937,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             _scorePlayState.value = ScorePlayUiState(
                 piece = piece,
                 currentPlayableIndex = 0,
-                measuresPerPage = initialMeasuresPerPage.coerceIn(2, 3),
+                measuresPerPage = initialMeasuresPerPage.coerceIn(2, 4),
                 playMode = playMode,
                 leftHandMatched = false,
                 rightHandMatched = false,
@@ -960,7 +960,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setScoreMeasuresPerPage(count: Int) {
-        val clamped = count.coerceIn(2, 3)
+        val clamped = count.coerceIn(2, 4)
         _scorePlayState.update { it.copy(measuresPerPage = clamped) }
     }
 
@@ -976,7 +976,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     fun jumpToScorePage(deltaPages: Int) {
         val state = _scorePlayState.value
         val piece = state.piece ?: return
-        val mpp = state.measuresPerPage.coerceIn(2, 3)
+        val mpp = state.measuresPerPage.coerceIn(2, 4)
         val totalPages = ((piece.totalMeasures + mpp - 1) / mpp).coerceAtLeast(1)
         val currentPage = state.pageStartMeasureIndex / mpp
         val targetPage = (currentPage + deltaPages).coerceIn(0, totalPages - 1)
