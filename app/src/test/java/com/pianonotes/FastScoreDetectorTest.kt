@@ -137,37 +137,111 @@ class FastScoreDetectorTest {
     }
 
     @Test
-    fun lazyWrongNoteHintStaysSilentDuringFastPlayingAndTriggersWhenStuck() {
+    fun strictModeBlocksOnWrongAndSkippedNotesWithoutSkippingAhead() {
         val detector = FastScoreDetector(sampleRate = sampleRate)
         var nowMs = 3000L
 
+        // Current: Mi4 (64), Next: Sol4 (67)
         detector.armStep(
-            current = ScoreTargetSpec(rightMidi = 64), // Mi4
-            next = ScoreTargetSpec(rightMidi = 67),    // Sol4
+            current = ScoreTargetSpec(rightMidi = 64),
+            next = ScoreTargetSpec(rightMidi = 67),
             recentlyRingingMidis = emptySet(),
             nowMs = nowMs
         )
 
-        // Play wrong note Si4 (71) briefly (< 650 ms) -> no wrong note yet
-        val wrongSi4 = synthesizeChord(listOf(71 to 0.26f))
-        repeat(20) {
-            nowMs += 15L
-            val r = detector.processBuffer(wrongSi4, rms2048(wrongSi4), nowMs, rmsThreshold = 0.025f)
-            assertEquals(FastScoreOutcome.NONE, r.outcome)
-            assertNull("Wrong hint should stay dormant before 650 ms", r.wrongDetectedNote)
-        }
-
-        // Keep playing wrong note Si4 past 650 ms -> gentle hint triggers with Si4 (71)
+        // In STRICT mode, playing the next note Sol4 (67) must NOT trigger LOOKAHEAD_CONFIRMED;
+        // it must stay stopped (NONE) and report Sol4 as a wrong note!
+        val sol4Buf = synthesizeChord(listOf(67 to 0.26f))
         var wrongMidi: Int? = null
-        repeat(40) {
-            nowMs += 15L
-            val r = detector.processBuffer(wrongSi4, rms2048(wrongSi4), nowMs, rmsThreshold = 0.025f)
-            if (r.wrongDetectedNote != null) {
-                wrongMidi = r.wrongDetectedNote.midiNumber
+        repeat(25) {
+            nowMs += 12L
+            val r = detector.processBuffer(
+                samples4096 = sol4Buf,
+                rms2048 = rms2048(sol4Buf),
+                nowMs = nowMs,
+                rmsThreshold = 0.025f,
+                playMode = com.pianonotes.model.ScorePlayMode.STRICT
+            )
+            assertEquals("Strict mode must never skip ahead", FastScoreOutcome.NONE, r.outcome)
+            if (r.wrongDetectedNote != null) wrongMidi = r.wrongDetectedNote.midiNumber
+        }
+        assertNotNull("Strict mode should report wrong note Sol4 while stopping", wrongMidi)
+        assertEquals(67, wrongMidi)
+
+        // Once the child corrects and plays Mi4 (64), Strict mode confirms immediately!
+        val mi4Buf = synthesizeChord(listOf(64 to 0.25f))
+        var confirmed = false
+        for (i in 0 until 4) {
+            nowMs += 12L
+            val r = detector.processBuffer(
+                samples4096 = mi4Buf,
+                rms2048 = rms2048(mi4Buf),
+                nowMs = nowMs,
+                rmsThreshold = 0.025f,
+                playMode = com.pianonotes.model.ScorePlayMode.STRICT
+            )
+            if (r.outcome == FastScoreOutcome.CURRENT_CONFIRMED) {
+                confirmed = true
+                break
             }
         }
-        assertNotNull("Expected gentle wrong-note hint after being stuck > 650 ms", wrongMidi)
-        assertEquals(71, wrongMidi)
+        assertTrue("Strict mode should advance once the child plays the correct Mi4", confirmed)
+    }
+
+    @Test
+    fun tolerantModeAdvancesOnWrongNoteAndDoesNotCascadeWhenWrongKeyIsHeld() {
+        val detector = FastScoreDetector(sampleRate = sampleRate)
+        var nowMs = 4000L
+
+        // Current: Mi4 (64), Next: Mi4 (64) (same note repeated, so lookahead is disabled!)
+        detector.armStep(
+            current = ScoreTargetSpec(rightMidi = 64),
+            next = ScoreTargetSpec(rightMidi = 64),
+            recentlyRingingMidis = emptySet(),
+            nowMs = nowMs
+        )
+
+        // Child accidentally presses Si4 (71) -> in TOLERANT mode, advances with WRONG_NOTE_ADVANCE!
+        val wrongSi4 = synthesizeChord(listOf(71 to 0.26f))
+        var advanceOutcome = FastScoreOutcome.NONE
+        var reportedWrongMidi: Int? = null
+        for (i in 0 until 20) {
+            nowMs += 12L
+            val r = detector.processBuffer(
+                samples4096 = wrongSi4,
+                rms2048 = rms2048(wrongSi4),
+                nowMs = nowMs,
+                rmsThreshold = 0.025f,
+                playMode = com.pianonotes.model.ScorePlayMode.TOLERANT
+            )
+            if (r.outcome != FastScoreOutcome.NONE) {
+                advanceOutcome = r.outcome
+                reportedWrongMidi = r.wrongDetectedNote?.midiNumber
+                break
+            }
+        }
+        assertEquals("Tolerant mode should auto-advance on clear wrong note", FastScoreOutcome.WRONG_NOTE_ADVANCE, advanceOutcome)
+        assertEquals(71, reportedWrongMidi)
+
+        // Arm next step with wrong key Si4 (71) included in recentlyRingingMidis ->
+        // keeping Si4 held down must NEVER cascade into another WRONG_NOTE_ADVANCE!
+        detector.armStep(
+            current = ScoreTargetSpec(rightMidi = 64),
+            next = ScoreTargetSpec(rightMidi = 67),
+            recentlyRingingMidis = setOf(71),
+            nowMs = nowMs
+        )
+        repeat(20) {
+            nowMs += 12L
+            val r = detector.processBuffer(
+                samples4096 = wrongSi4,
+                rms2048 = rms2048(wrongSi4),
+                nowMs = nowMs,
+                rmsThreshold = 0.025f,
+                playMode = com.pianonotes.model.ScorePlayMode.TOLERANT
+            )
+            assertEquals("Holding wrong key must never cascade onto the next step", FastScoreOutcome.NONE, r.outcome)
+        }
     }
 
     private fun synthesizeChord(notes: List<Pair<Int, Float>>): FloatArray {

@@ -56,6 +56,7 @@ import com.pianonotes.game.HintDirection
 import com.pianonotes.game.ScorePlayFeedback
 import com.pianonotes.game.ScorePlayUiState
 import com.pianonotes.model.NoteNotationSystem
+import com.pianonotes.model.ScorePlayMode
 import com.pianonotes.ui.components.ScoreGrandStaff
 import com.pianonotes.ui.theme.CardSurface
 import com.pianonotes.ui.theme.ChristmasRed
@@ -79,6 +80,7 @@ fun ScorePlayScreen(
     onOpenSettings: () -> Unit,
     onRestart: () -> Unit,
     onMeasuresPerPageChange: (Int) -> Unit,
+    onPlayModeChange: (ScorePlayMode) -> Unit,
     onJumpPage: (Int) -> Unit
 ) {
     val view = LocalView.current
@@ -193,6 +195,66 @@ fun ScorePlayScreen(
                             contentDescription = "Configuration",
                             tint = SlateDark
                         )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Live Strict vs Tolerant Mode Selector
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val isStrict = state.playMode == ScorePlayMode.STRICT
+                    val isTolerant = state.playMode == ScorePlayMode.TOLERANT
+                    Surface(
+                        onClick = { onPlayModeChange(ScorePlayMode.STRICT) },
+                        color = if (isStrict) ChristmasRedSoft else CardSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        shadowElevation = if (isStrict) 2.dp else 0.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "🔒 Mode strict",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isStrict) ChristmasRed else SlateMuted
+                            )
+                            Text(
+                                text = "Bloque sur erreur",
+                                fontSize = 11.sp,
+                                color = if (isStrict) ChristmasRed.copy(alpha = 0.85f) else SlateMuted
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { onPlayModeChange(ScorePlayMode.TOLERANT) },
+                        color = if (isTolerant) PineGreenSoft else CardSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        shadowElevation = if (isTolerant) 2.dp else 0.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "🌊 Mode tolérant",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isTolerant) PineGreen else SlateMuted
+                            )
+                            Text(
+                                text = "Continue • ratées en rouge",
+                                fontSize = 11.sp,
+                                color = if (isTolerant) PineGreen.copy(alpha = 0.85f) else SlateMuted
+                            )
+                        }
                     }
                 }
 

@@ -207,6 +207,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             onOpenSettings = { showSettingsDialog = true },
             onRestart = viewModel::restartCurrentScore,
             onMeasuresPerPageChange = viewModel::setScoreMeasuresPerPage,
+            onPlayModeChange = viewModel::setScorePlayMode,
             onJumpPage = viewModel::jumpToScorePage
         )
     }

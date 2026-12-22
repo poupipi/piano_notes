@@ -21,7 +21,8 @@ data class ScoreTargetSpec(
 enum class FastScoreOutcome {
     NONE,
     CURRENT_CONFIRMED,
-    LOOKAHEAD_CONFIRMED
+    LOOKAHEAD_CONFIRMED,
+    WRONG_NOTE_ADVANCE
 }
 
 data class FastScoreResult(
@@ -42,18 +43,18 @@ data class FastScoreResult(
  *    never self-block on adjacent semitones.
  * 3. Damper-dip re-attack tracking for fast repeated (`Do4 -> Do4`) and fast-returning (`Sol4 -> La4 -> Sol4`)
  *    notes so acoustic piano sustain never double-triggers nor stalls the child.
- * 4. Tolerant `+1` step look-ahead recovery: if a fast note is skipped or played too softly and the child
- *    cleanly plays the very next step, confirms [FastScoreOutcome.LOOKAHEAD_CONFIRMED] so the UI can mark
- *    the missed note in red and keep flowing seamlessly.
- * 5. Lazy wrong-note FFT scan: only runs when stuck on a step for >= 650 ms (zero FFT overhead during
- *    normal brisk playing!).
+ * 4. Configurable Strict vs Tolerant modes:
+ *    - `STRICT`: never skips a step; pauses and reports any wrong note until corrected.
+ *    - `TOLERANT`: enables `+1` look-ahead recovery AND non-cascading wrong-note auto-advance
+ *      ([FastScoreOutcome.WRONG_NOTE_ADVANCE]) so the score keeps flowing while marking mistakes in red.
  */
 class FastScoreDetector(
     private val sampleRate: Int = 44100,
     private val requiredCurrentFrames: Int = 2,
-    private val requiredLookaheadFrames: Int = 3,
+    private val requiredLookaheadFrames: Int = 2,
     private val pairHoldGraceMs: Long = 520L,
-    private val wrongHintDelayMs: Long = 650L
+    private val strictWrongDelayMs: Long = 160L,
+    private val tolerantWrongDelayMs: Long = 100L
 ) {
     private val hann2048 = FloatArray(2048) { i ->
         (0.5 * (1.0 - cos(2.0 * PI * i / 2047.0))).toFloat()
@@ -143,8 +144,8 @@ class FastScoreDetector(
 
     /**
      * Arms the detector for [current] step and optional `+1` look-ahead [next] step.
-     * [recentlyRingingMidis] should include recently struck pitches from BOTH hands so
-     * adjacent legato runs (e.g. `Sol4 -> La4 -> Sol4 -> Fa4`) never block each other.
+     * [recentlyRingingMidis] should include recently struck pitches from BOTH hands (and any
+     * wrong note that just triggered an advance in Tolerant mode so holding it never cascades).
      */
     fun armStep(
         current: ScoreTargetSpec,
@@ -187,7 +188,7 @@ class FastScoreDetector(
                     targetMidi = next.leftMidi,
                     isRinging = next.leftMidi in recentlyRingingMidis || next.leftMidi in curMidis,
                     nowMs = nowMs,
-                    ringingRefractoryMs = 120L
+                    ringingRefractoryMs = 85L
                 )
             } else {
                 nextLeft.clear()
@@ -197,7 +198,7 @@ class FastScoreDetector(
                     targetMidi = next.rightMidi,
                     isRinging = next.rightMidi in recentlyRingingMidis || next.rightMidi in curMidis,
                     nowMs = nowMs,
-                    ringingRefractoryMs = 120L
+                    ringingRefractoryMs = 85L
                 )
             } else {
                 nextRight.clear()
@@ -216,6 +217,7 @@ class FastScoreDetector(
         rms2048: Float,
         nowMs: Long,
         rmsThreshold: Float,
+        playMode: com.pianonotes.model.ScorePlayMode = com.pianonotes.model.ScorePlayMode.TOLERANT,
         validMidiRange: IntRange = 45..78
     ): FastScoreResult {
         val current = currentTarget ?: return FastScoreResult()
@@ -306,9 +308,18 @@ class FastScoreDetector(
             )
         }
 
-        // Tolerant +1 look-ahead: only when current step is NOT currently sounding and >= 110 ms elapsed
+        val isTolerant = playMode == com.pianonotes.model.ScorePlayMode.TOLERANT
+
+        // Tolerant +1 look-ahead: only active in TOLERANT mode!
+        // Note: on a 2-hand current step where 1 hand was missed, still allow look-ahead on the next step
+        // once a distinct next-step pitch sounds cleanly!
         val next = nextTarget
-        if (next != null && (nextLeft.midi >= 0 || nextRight.midi >= 0) && !curLeftPresent && !curRightPresent) {
+        val curActivelyProgressing = if (current.isTwoHand) {
+            curLeftPresent && curRightPresent
+        } else {
+            curLeftPresent || curRightPresent
+        }
+        if (isTolerant && next != null && (nextLeft.midi >= 0 || nextRight.midi >= 0) && !curActivelyProgressing) {
             val nextLeftPresent = if (nextLeft.midi >= 0) {
                 evaluateTracker(
                     tracker = nextLeft,
@@ -336,7 +347,7 @@ class FastScoreDetector(
                 false
             }
 
-            if (nowMs - stepArmedAtMs >= 110L) {
+            if (nowMs - stepArmedAtMs >= 80L) {
                 if (nextLeft.midi >= 0) {
                     if (nextLeftPresent) {
                         nextLeft.stableFrames++
@@ -382,7 +393,7 @@ class FastScoreDetector(
         if (isQuiet) {
             clearWrongTracking()
             wrongSilentFrames++
-            if (wrongSilentFrames >= 10) lastReportedWrongMidi = null
+            if (wrongSilentFrames >= 8) lastReportedWrongMidi = null
             return FastScoreResult(
                 outcome = FastScoreOutcome.NONE,
                 leftMatched = curLeft.matched,
@@ -391,18 +402,25 @@ class FastScoreDetector(
         }
         wrongSilentFrames = 0
 
-        // Lazy gentle wrong-note hint: only spend FFT CPU when stuck >= 650 ms on the same step
+        // Wrong-note detection:
+        // - In STRICT mode: pauses on the current step and reports wrongDetectedNote so the child corrects it.
+        // - In TOLERANT mode: confirms a clear fresh wrong key (not current, not next, not ringing) and returns
+        //   WRONG_NOTE_ADVANCE so the UI marks the step RED and immediately moves forward without blocking!
         var wrongNote: DetectedNote? = null
-        val wrongGate = maxOf(rmsThreshold * 1.40f, noiseFloorRms * 2.9f)
+        val minWrongDelay = if (isTolerant) tolerantWrongDelayMs else strictWrongDelayMs
+        val requiredWrongFrames = if (isTolerant) 4 else 5
+        val wrongGate = maxOf(rmsThreshold * 1.35f, noiseFloorRms * 2.8f)
+
         if (!curLeftPresent && !curRightPresent &&
             nextLeft.stableFrames == 0 && nextRight.stableFrames == 0 &&
-            (nowMs - stepArmedAtMs) >= wrongHintDelayMs &&
+            (nowMs - stepArmedAtMs) >= minWrongDelay &&
             rms2048 >= wrongGate
         ) {
             val detectedWrongMidi = findDominantWrongMidi(
                 samples4096 = samples4096,
                 validMidiRange = validMidiRange,
                 current = current,
+                next = if (isTolerant) next else null,
                 rmsThreshold = rmsThreshold
             )
             if (detectedWrongMidi != null && detectedWrongMidi != lastReportedWrongMidi) {
@@ -412,7 +430,7 @@ class FastScoreDetector(
                     wrongCandidateMidi = detectedWrongMidi
                     wrongCandidateFrames = 1
                 }
-                if (wrongCandidateFrames >= 7) {
+                if (wrongCandidateFrames >= requiredWrongFrames) {
                     lastReportedWrongMidi = detectedWrongMidi
                     clearWrongTracking()
                     wrongNote = DetectedNote(
@@ -421,6 +439,14 @@ class FastScoreDetector(
                         centsOffset = 0f,
                         confidence = 0.94f
                     )
+                    if (isTolerant) {
+                        return FastScoreResult(
+                            outcome = FastScoreOutcome.WRONG_NOTE_ADVANCE,
+                            leftMatched = false,
+                            rightMatched = false,
+                            wrongDetectedNote = wrongNote
+                        )
+                    }
                 }
             } else {
                 clearWrongTracking()
@@ -584,6 +610,7 @@ class FastScoreDetector(
         samples4096: FloatArray,
         validMidiRange: IntRange,
         current: ScoreTargetSpec,
+        next: ScoreTargetSpec?,
         rmsThreshold: Float
     ): Int? {
         ensureWindow4096(samples4096)
@@ -592,6 +619,8 @@ class FastScoreDetector(
         val excluded = buildSet {
             current.leftMidi?.let { add(it); add(it + 12); add(it + 19) }
             current.rightMidi?.let { add(it); add(it + 12); add(it + 19) }
+            next?.leftMidi?.let { add(it) }
+            next?.rightMidi?.let { add(it) }
             for (r in ringingMidis) {
                 add(r); add(r + 12)
             }

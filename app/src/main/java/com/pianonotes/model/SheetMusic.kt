@@ -1,6 +1,17 @@
 package com.pianonotes.model
 
 /**
+ * Configurable verification strictness while a sheet music score is open:
+ * - [STRICT]: pauses on any wrong or missed note until the child plays the exact expected note(s).
+ * - [TOLERANT]: keeps the score flowing (via +1 look-ahead and wrong-note advance) while marking
+ *   any missed or badly played note in red.
+ */
+enum class ScorePlayMode(val shortLabelFr: String, val descriptionFr: String) {
+    STRICT("Strict", "S'arrête à la moindre fausse note"),
+    TOLERANT("Tolérant", "Continue et marque les notes ratées en rouge")
+}
+
+/**
  * Standard musical note/rest visual duration types for rendering on [ScoreGrandStaff].
  * Rhythm is visual-only in V1 (verification is note-only without tempo pressure).
  */

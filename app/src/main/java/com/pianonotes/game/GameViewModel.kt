@@ -24,6 +24,7 @@ import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.model.ScoreCalculator
 import com.pianonotes.model.ScoreLibraryEntry
 import com.pianonotes.model.ScorePiece
+import com.pianonotes.model.ScorePlayMode
 import com.pianonotes.model.ScoreStep
 import com.pianonotes.model.SessionSummary
 import com.pianonotes.model.StaffNote
@@ -127,6 +128,7 @@ data class ScorePlayUiState(
     val piece: ScorePiece? = null,
     val currentPlayableIndex: Int = 0,
     val measuresPerPage: Int = 2,
+    val playMode: ScorePlayMode = ScorePlayMode.TOLERANT,
     val leftHandMatched: Boolean = false,
     val rightHandMatched: Boolean = false,
     val missedPlayableIndices: Set<Int> = emptySet(),
@@ -197,6 +199,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private var lastScoreTrebleMidi: Int? = null
     private var prevScoreTrebleMidi: Int? = null
     private var lastScoreBassMidi: Int? = null
+    private var lastScoreWrongMidi: Int? = null
     private var hadWrongAttemptOnCurrentNote: Boolean = false
     private val reactionTimesMs = mutableListOf<Long>()
 
@@ -899,7 +902,11 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
     private val scoreDetectorLock = Any()
 
-    fun startScorePiece(scoreId: String, initialMeasuresPerPage: Int = 2) {
+    fun startScorePiece(
+        scoreId: String,
+        initialMeasuresPerPage: Int = 2,
+        playMode: ScorePlayMode = _scorePlayState.value.playMode
+    ) {
         stopAudioAndTimers()
         viewModelScope.launch {
             val piece = withContext(Dispatchers.IO) {
@@ -923,6 +930,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 lastScoreTrebleMidi = null
                 prevScoreTrebleMidi = null
                 lastScoreBassMidi = null
+                lastScoreWrongMidi = null
                 armFastScoreDetectorLocked(piece, index = 0, nowMs = now)
             }
 
@@ -930,6 +938,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 piece = piece,
                 currentPlayableIndex = 0,
                 measuresPerPage = initialMeasuresPerPage.coerceIn(2, 3),
+                playMode = playMode,
                 leftHandMatched = false,
                 rightHandMatched = false,
                 missedPlayableIndices = emptySet(),
@@ -947,12 +956,21 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     fun restartCurrentScore() {
         val current = _scorePlayState.value
         val piece = current.piece ?: return
-        startScorePiece(piece.id, current.measuresPerPage)
+        startScorePiece(piece.id, current.measuresPerPage, current.playMode)
     }
 
     fun setScoreMeasuresPerPage(count: Int) {
         val clamped = count.coerceIn(2, 3)
         _scorePlayState.update { it.copy(measuresPerPage = clamped) }
+    }
+
+    fun setScorePlayMode(mode: ScorePlayMode) {
+        _scorePlayState.update { state ->
+            state.copy(
+                playMode = mode,
+                feedback = if (mode == ScorePlayMode.TOLERANT) ScorePlayFeedback.Listening else state.feedback
+            )
+        }
     }
 
     fun jumpToScorePage(deltaPages: Int) {
@@ -974,6 +992,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             lastScoreTrebleMidi = null
             prevScoreTrebleMidi = null
             lastScoreBassMidi = null
+            lastScoreWrongMidi = null
             armFastScoreDetectorLocked(piece, index = targetIndex, nowMs = now)
         }
 
@@ -1012,6 +1031,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             lastScoreTrebleMidi?.let { add(it) }
             prevScoreTrebleMidi?.let { add(it) }
             lastScoreBassMidi?.let { add(it) }
+            lastScoreWrongMidi?.let { add(it) }
         }
         fastScoreDetector.armStep(
             current = currentSpec,
@@ -1029,6 +1049,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         step.bassAttackNote?.let {
             lastScoreBassMidi = it.midiNumber
         }
+        lastScoreWrongMidi = null
     }
 
     private fun startScoreAudio() {
@@ -1067,18 +1088,29 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                             rms2048 = raw.rms2048,
                             nowMs = now,
                             rmsThreshold = threshold,
+                            playMode = currentState.playMode,
                             validMidiRange = piece.midiRange
                         )
                     }
 
                     when (result.outcome) {
                         FastScoreOutcome.CURRENT_CONFIRMED -> {
-                            advanceScoreStep(nowMs = now, skippedCurrent = false)
+                            advanceScoreStep(nowMs = now, stepDelta = 1, markCurrentRed = false, wrongMidi = null)
                         }
 
                         FastScoreOutcome.LOOKAHEAD_CONFIRMED -> {
-                            // Child played the next note cleanly -> mark skipped step RED and keep flowing!
-                            advanceScoreStep(nowMs = now, skippedCurrent = true)
+                            // Tolerant mode: child played next note cleanly -> mark skipped note RED and advance +2!
+                            advanceScoreStep(nowMs = now, stepDelta = 2, markCurrentRed = true, wrongMidi = null)
+                        }
+
+                        FastScoreOutcome.WRONG_NOTE_ADVANCE -> {
+                            // Tolerant mode: child struck a wrong key -> mark current note RED and advance +1!
+                            advanceScoreStep(
+                                nowMs = now,
+                                stepDelta = 1,
+                                markCurrentRed = true,
+                                wrongMidi = result.wrongDetectedNote?.midiNumber
+                            )
                         }
 
                         FastScoreOutcome.NONE -> {
@@ -1102,24 +1134,37 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun advanceScoreStep(nowMs: Long, skippedCurrent: Boolean) {
+    private fun advanceScoreStep(
+        nowMs: Long,
+        stepDelta: Int,
+        markCurrentRed: Boolean,
+        wrongMidi: Int?
+    ) {
         val state = _scorePlayState.value
         val piece = state.piece ?: return
         val currentIdx = state.currentPlayableIndex
         val currentStep = piece.playableSteps.getOrNull(currentIdx) ?: return
 
-        val updatedMissed = if (skippedCurrent) {
+        val updatedMissed = if (markCurrentRed) {
             state.missedPlayableIndices + currentIdx
         } else {
             state.missedPlayableIndices
         }
-        val nextIndex = if (skippedCurrent) currentIdx + 2 else currentIdx + 1
+        val updatedWrongAttempts = if (wrongMidi != null) state.wrongAttempts + 1 else state.wrongAttempts
+        val nextIndex = currentIdx + stepDelta
 
         synchronized(scoreDetectorLock) {
-            if (skippedCurrent) {
-                piece.playableSteps.getOrNull(currentIdx + 1)?.let { recordPlayedStepLocked(it) }
-            } else {
-                recordPlayedStepLocked(currentStep)
+            when {
+                wrongMidi != null -> {
+                    // Add wrong key to ringing set so holding it down never cascades onto the next step!
+                    lastScoreWrongMidi = wrongMidi
+                }
+                stepDelta == 2 -> {
+                    piece.playableSteps.getOrNull(currentIdx + 1)?.let { recordPlayedStepLocked(it) }
+                }
+                else -> {
+                    recordPlayedStepLocked(currentStep)
+                }
             }
             if (nextIndex < piece.totalPlayableSteps) {
                 armFastScoreDetectorLocked(piece, index = nextIndex, nowMs = nowMs)
@@ -1137,6 +1182,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                     leftHandMatched = false,
                     rightHandMatched = false,
                     missedPlayableIndices = updatedMissed,
+                    wrongAttempts = updatedWrongAttempts,
                     completed = true,
                     elapsedMs = totalElapsed,
                     feedback = ScorePlayFeedback.Listening
@@ -1152,6 +1198,7 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 leftHandMatched = false,
                 rightHandMatched = false,
                 missedPlayableIndices = updatedMissed,
+                wrongAttempts = updatedWrongAttempts,
                 feedback = ScorePlayFeedback.Listening
             )
         }
