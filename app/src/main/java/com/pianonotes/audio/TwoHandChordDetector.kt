@@ -333,15 +333,23 @@ class TwoHandChordDetector(
         }
         if (m1 < minFundamental) return false
 
-        // On a perfect 5th (e.g. Fa3 + Do4), 3*f_left coincides with 2*f_right, boosting m2(right),
-        // so allow a slightly lower m1/m2 ratio while still requiring strong fundamental m1!
+        // On a perfect 5th (e.g. Fa3 + Do4), 3*f_left coincides with 2*f_right, boosting m2(right).
+        // On an exact octave (e.g. Do3 + Do4 in a real sheet music score), 1*f_right coincides with 2*f_left,
+        // boosting m2(left), so relax m1/m2 for the lower octave and check upper-octave energy vs 3*f_left.
         val isUpperFifthOfOther = (midi - otherTargetMidi == 7)
+        val isLowerOctaveOfOther = (otherTargetMidi - midi == 12)
+        val isUpperOctaveOfOther = (midi - otherTargetMidi == 12)
         val minM1ToM2 = when {
+            isLowerOctaveOfOther -> 0.10f
             isUpperFifthOfOther -> 0.16f
             freq < 210f -> 0.20f
             else -> 0.26f
         }
         if (m2 > 0f && m1 < m2 * minM1ToM2) return false
+        if (isUpperOctaveOfOther) {
+            val lowerThirdHarmonic = goertzelMagnitude(freq * 1.5f)
+            if (lowerThirdHarmonic > 0f && m1 < lowerThirdHarmonic * 1.50f) return false
+        }
 
         // Fundamental must also rise above decaying baseline from previous pair
         if (m1 < baselineM1 * 1.8f + 0.005f) return false

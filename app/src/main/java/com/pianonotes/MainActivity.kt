@@ -39,6 +39,8 @@ import com.pianonotes.ui.screens.CalibrationScreen
 import com.pianonotes.ui.screens.GameScreen
 import com.pianonotes.ui.screens.HomeScreen
 import com.pianonotes.ui.screens.ResultScreen
+import com.pianonotes.ui.screens.ScoreLibraryScreen
+import com.pianonotes.ui.screens.ScorePlayScreen
 import com.pianonotes.ui.screens.TreeScreen
 import com.pianonotes.ui.theme.PianoNotesTheme
 
@@ -55,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
 private sealed interface PendingMicAction {
     data class StartMode(val mode: GameMode, val difficulty: DifficultyLevel) : PendingMicAction
+    data class StartScore(val scoreId: String) : PendingMicAction
     data object OpenCalibration : PendingMicAction
 }
 
@@ -67,6 +70,8 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val calibrationState by viewModel.calibrationState.collectAsStateWithLifecycle()
+    val scoreLibraryState by viewModel.scoreLibraryState.collectAsStateWithLifecycle()
+    val scorePlayState by viewModel.scorePlayState.collectAsStateWithLifecycle()
 
     var pendingAction by remember { mutableStateOf<PendingMicAction?>(null) }
     var showPermissionDeniedDialog by remember { mutableStateOf(false) }
@@ -76,8 +81,11 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                if (viewModel.screen.value is AppScreen.Game || viewModel.screen.value is AppScreen.Calibration) {
-                    viewModel.returnHome()
+                when (viewModel.screen.value) {
+                    is AppScreen.Game,
+                    is AppScreen.Calibration -> viewModel.returnHome()
+                    is AppScreen.ScorePlay -> viewModel.returnToScoreLibrary()
+                    else -> Unit
                 }
             }
         }
@@ -100,6 +108,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
         if (granted && action != null) {
             when (action) {
                 is PendingMicAction.StartMode -> viewModel.startGame(action.mode, action.difficulty)
+                is PendingMicAction.StartScore -> viewModel.startScorePiece(action.scoreId)
                 PendingMicAction.OpenCalibration -> viewModel.openCalibration()
             }
         } else if (!granted) {
@@ -115,6 +124,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
         if (granted) {
             when (action) {
                 is PendingMicAction.StartMode -> viewModel.startGame(action.mode, action.difficulty)
+                is PendingMicAction.StartScore -> viewModel.startScorePiece(action.scoreId)
                 PendingMicAction.OpenCalibration -> viewModel.openCalibration()
             }
         } else {
@@ -124,7 +134,11 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
     }
 
     BackHandler(enabled = screen !is AppScreen.Home) {
-        viewModel.returnHome()
+        if (screen is AppScreen.ScorePlay) {
+            viewModel.returnToScoreLibrary()
+        } else {
+            viewModel.returnHome()
+        }
     }
 
     when (val current = screen) {
@@ -134,6 +148,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             onSelectMode = { mode ->
                 runWithMicPermission(PendingMicAction.StartMode(mode, settings.selectedDifficulty))
             },
+            onOpenScoreLibrary = viewModel::openScoreLibrary,
             onOpenChristmasTree = viewModel::openChristmasTree,
             onOpenCalibration = { runWithMicPermission(PendingMicAction.OpenCalibration) },
             onOpenSettings = { showSettingsDialog = true }
@@ -171,6 +186,27 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             settings = settings,
             onResetTree = viewModel::resetTreeManually,
             onBack = viewModel::returnHome
+        )
+
+        AppScreen.ScoreLibrary -> ScoreLibraryScreen(
+            state = scoreLibraryState,
+            onBack = viewModel::returnHome,
+            onImportUri = viewModel::importMusicXml,
+            onOpenScore = { scoreId ->
+                runWithMicPermission(PendingMicAction.StartScore(scoreId))
+            },
+            onDeleteImported = viewModel::deleteImportedScore,
+            onDismissMessages = viewModel::dismissScoreLibraryMessages
+        )
+
+        AppScreen.ScorePlay -> ScorePlayScreen(
+            state = scorePlayState,
+            settings = settings,
+            onBack = viewModel::returnToScoreLibrary,
+            onOpenSettings = { showSettingsDialog = true },
+            onRestart = viewModel::restartCurrentScore,
+            onMeasuresPerPageChange = viewModel::setScoreMeasuresPerPage,
+            onJumpPage = viewModel::jumpToScorePage
         )
     }
 

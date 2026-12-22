@@ -332,7 +332,7 @@ private fun DrawScope.drawSingleStaffNote(
     }
 }
 
-private fun DrawScope.drawPianoBrace(
+internal fun DrawScope.drawPianoBrace(
     xRight: Float,
     topY: Float,
     bottomY: Float,
@@ -365,7 +365,7 @@ private fun DrawScope.drawPianoBrace(
     )
 }
 
-private fun DrawScope.drawTrebleClef(
+internal fun DrawScope.drawTrebleClef(
     centerX: Float,
     solLineY: Float,
     unit: Float,
@@ -426,7 +426,7 @@ private fun DrawScope.drawTrebleClef(
 /**
  * Vector Bass Clef (Clé de fa) anchored on the 4th line from bottom (Fa3).
  */
-private fun DrawScope.drawBassClef(
+internal fun DrawScope.drawBassClef(
     centerX: Float,
     faLineY: Float,
     unit: Float,
@@ -462,7 +462,7 @@ private fun DrawScope.drawBassClef(
     drawCircle(color = color, radius = dotRadius, center = pt(1.22f, 0.50f))
 }
 
-private fun DrawScope.drawSharpSymbol(center: Offset, unit: Float, color: Color) {
+internal fun DrawScope.drawSharpSymbol(center: Offset, unit: Float, color: Color) {
     val vStroke = (unit * 0.12f).coerceAtLeast(2.2f)
     val hStroke = (unit * 0.20f).coerceAtLeast(3.2f)
     val halfW = unit * 0.36f
@@ -501,7 +501,7 @@ private fun DrawScope.drawSharpSymbol(center: Offset, unit: Float, color: Color)
     )
 }
 
-private fun DrawScope.drawFlatSymbol(center: Offset, unit: Float, color: Color) {
+internal fun DrawScope.drawFlatSymbol(center: Offset, unit: Float, color: Color) {
     val stroke = (unit * 0.15f).coerceAtLeast(2.4f)
     val stemX = center.x - unit * 0.25f
 
@@ -528,7 +528,7 @@ private fun DrawScope.drawFlatSymbol(center: Offset, unit: Float, color: Color) 
     )
 }
 
-private fun DrawScope.drawFestiveSparkles(center: Offset, radius: Float) {
+internal fun DrawScope.drawFestiveSparkles(center: Offset, radius: Float) {
     val count = 8
     for (i in 0 until count) {
         val angleRad = (i * (360.0 / count)) * (Math.PI / 180.0)
