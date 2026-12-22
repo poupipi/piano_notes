@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,10 +59,12 @@ import com.pianonotes.game.ScorePlayFeedback
 import com.pianonotes.game.ScorePlayUiState
 import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.model.ScorePlayMode
+import com.pianonotes.model.ScoreResultCalculator
 import com.pianonotes.ui.components.ScoreGrandStaff
 import com.pianonotes.ui.theme.CardSurface
 import com.pianonotes.ui.theme.ChristmasRed
 import com.pianonotes.ui.theme.ChristmasRedSoft
+import com.pianonotes.ui.theme.FestiveGold
 import com.pianonotes.ui.theme.FestiveGoldSoft
 import com.pianonotes.ui.theme.PineGreen
 import com.pianonotes.ui.theme.PineGreenSoft
@@ -273,18 +277,23 @@ fun ScorePlayScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Completion Celebration Card
+                // Completion Summary Card (5 stars for zero wrong notes, proportional otherwise)
                 if (state.completed) {
-                    val missedCount = state.missedPlayableIndices.size
-                    val cleanCount = (totalSteps - missedCount).coerceAtLeast(0)
-                    val accuracy = ((cleanCount * 100) / totalSteps).coerceIn(0, 100)
+                    val summary = ScoreResultCalculator.evaluate(
+                        totalSteps = totalSteps,
+                        missedStepCount = state.missedPlayableIndices.size,
+                        wrongAttempts = state.wrongAttempts
+                    )
                     val seconds = (state.elapsedMs / 1000L).coerceAtLeast(1L)
-                    val missedSummary = if (missedCount == 0) {
-                        "Sans faute ! 🌟"
-                    } else if (missedCount == 1) {
-                        "1 note en rouge à revoir"
+                    val goodLabel = if (summary.correctNotes <= 1) {
+                        "${summary.correctNotes} bonne note"
                     } else {
-                        "$missedCount notes en rouge à revoir"
+                        "${summary.correctNotes} bonnes notes"
+                    }
+                    val wrongLabel = when (summary.wrongNotes) {
+                        0 -> "0 fausse note"
+                        1 -> "1 fausse note"
+                        else -> "${summary.wrongNotes} fausses notes"
                     }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -299,20 +308,79 @@ fun ScorePlayScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "🎉 Bravo ! Partition terminée ! 🎄",
+                                text = if (summary.stars == 5) {
+                                    "🎉 Parfait ! Sans faute ! 🎄"
+                                } else {
+                                    "🎉 Bravo ! Partition terminée ! 🎄"
+                                },
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = PineGreen,
                                 textAlign = TextAlign.Center
                             )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // 5-Star Rating Row
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                for (starIdx in 1..5) {
+                                    val earned = starIdx <= summary.stars
+                                    Icon(
+                                        imageVector = if (earned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        contentDescription = null,
+                                        tint = if (earned) FestiveGold else SlateMuted.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(6.dp))
+
+                            // Calculated Score + Accuracy + Time
                             Text(
-                                text = "$cleanCount/$totalSteps justes ($accuracy %) • $missedSummary • ${seconds}s",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
+                                text = "Score : ${summary.scorePoints} pts  •  ${summary.accuracyPercent} %  •  ${seconds}s",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFF065F46),
                                 textAlign = TextAlign.Center
                             )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Good vs Wrong notes breakdown pills
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = CardSurface,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = "✓ $goodLabel",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PineGreen,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Surface(
+                                    color = if (summary.wrongNotes == 0) FestiveGoldSoft else ChristmasRedSoft,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (summary.wrongNotes == 0) "✨ $wrongLabel" else "✗ $wrongLabel",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (summary.wrongNotes == 0) Color(0xFF92400E) else ChristmasRed,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(

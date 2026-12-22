@@ -12,6 +12,61 @@ enum class ScorePlayMode(val shortLabelFr: String, val descriptionFr: String) {
 }
 
 /**
+ * End-of-piece summary combining clean notes, wrong/missed notes, proportional accuracy,
+ * points score, and a 1–5 star rating (5 stars strictly reserved for zero mistakes).
+ */
+data class ScoreCompletionSummary(
+    val totalSteps: Int,
+    val correctNotes: Int,
+    val wrongNotes: Int,
+    val accuracyPercent: Int,
+    val scorePoints: Int,
+    val stars: Int
+)
+
+object ScoreResultCalculator {
+    fun evaluate(
+        totalSteps: Int,
+        missedStepCount: Int,
+        wrongAttempts: Int
+    ): ScoreCompletionSummary {
+        val safeTotal = totalSteps.coerceAtLeast(1)
+        val clampedMissed = missedStepCount.coerceIn(0, safeTotal)
+        val correctNotes = (safeTotal - clampedMissed).coerceAtLeast(0)
+        val wrongNotes = maxOf(clampedMissed, wrongAttempts.coerceAtLeast(0))
+
+        val accuracyPercent = if (wrongNotes == 0) {
+            100
+        } else {
+            val denom = (correctNotes + wrongNotes).coerceAtLeast(1)
+            ((correctNotes * 100) / denom).coerceIn(0, 99)
+        }
+
+        // 5 stars strictly when ZERO wrong/missed notes; otherwise based on good/wrong proportion
+        val stars = when {
+            wrongNotes == 0 -> 5
+            accuracyPercent >= 85 -> 4
+            accuracyPercent >= 70 -> 3
+            accuracyPercent >= 50 -> 2
+            else -> 1
+        }
+
+        val perfectBonus = if (wrongNotes == 0) safeTotal * 50 else 0
+        val rawScore = (correctNotes * 100) - (wrongNotes * 25) + perfectBonus
+        val scorePoints = rawScore.coerceAtLeast(50)
+
+        return ScoreCompletionSummary(
+            totalSteps = safeTotal,
+            correctNotes = correctNotes,
+            wrongNotes = wrongNotes,
+            accuracyPercent = accuracyPercent,
+            scorePoints = scorePoints,
+            stars = stars
+        )
+    }
+}
+
+/**
  * Standard musical note/rest visual duration types for rendering on [ScoreGrandStaff].
  * Rhythm is visual-only in V1 (verification is note-only without tempo pressure).
  */

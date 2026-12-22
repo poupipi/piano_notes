@@ -179,4 +179,59 @@ class MusicXmlParserTest {
         assertEquals(1, fSharp4.staffStep)
         assertNotNull(NoteDurationType.fromMusicXmlType("eighth", 1, 2))
     }
+
+    @Test
+    fun scoreResultCalculatorAwardsFiveStarsOnlyForZeroMistakesAndScalesProportionally() {
+        // 0 mistakes -> strictly 5 stars, 100%, and highest score
+        val perfect = com.pianonotes.model.ScoreResultCalculator.evaluate(
+            totalSteps = 20,
+            missedStepCount = 0,
+            wrongAttempts = 0
+        )
+        assertEquals(5, perfect.stars)
+        assertEquals(100, perfect.accuracyPercent)
+        assertEquals(20, perfect.correctNotes)
+        assertEquals(0, perfect.wrongNotes)
+        assertEquals(3000, perfect.scorePoints)
+
+        // Even 1 wrong note on 20 steps (95% accuracy) -> 4 stars, never 5!
+        val oneMistake = com.pianonotes.model.ScoreResultCalculator.evaluate(
+            totalSteps = 20,
+            missedStepCount = 1,
+            wrongAttempts = 1
+        )
+        assertEquals(4, oneMistake.stars)
+        assertEquals(19, oneMistake.correctNotes)
+        assertEquals(1, oneMistake.wrongNotes)
+        assertTrue(oneMistake.scorePoints < perfect.scorePoints)
+
+        // 15 good, 5 wrong (75%) -> 3 stars
+        val good = com.pianonotes.model.ScoreResultCalculator.evaluate(
+            totalSteps = 20,
+            missedStepCount = 5,
+            wrongAttempts = 5
+        )
+        assertEquals(3, good.stars)
+        assertEquals(75, good.accuracyPercent)
+        assertTrue(good.scorePoints < oneMistake.scorePoints)
+
+        // 12 good, 8 wrong (60%) -> 2 stars
+        val medium = com.pianonotes.model.ScoreResultCalculator.evaluate(
+            totalSteps = 20,
+            missedStepCount = 8,
+            wrongAttempts = 8
+        )
+        assertEquals(2, medium.stars)
+        assertTrue(medium.scorePoints < good.scorePoints)
+
+        // 6 good, 14 wrong (30%) -> 1 star minimum
+        val struggling = com.pianonotes.model.ScoreResultCalculator.evaluate(
+            totalSteps = 20,
+            missedStepCount = 14,
+            wrongAttempts = 14
+        )
+        assertEquals(1, struggling.stars)
+        assertTrue(struggling.scorePoints >= 50)
+        assertTrue(struggling.scorePoints < medium.scorePoints)
+    }
 }
