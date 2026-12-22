@@ -213,9 +213,17 @@ fun ScorePlayScreen(
 
                 // Completion Celebration Card
                 if (state.completed) {
-                    val totalAttempts = totalSteps + state.wrongAttempts
-                    val accuracy = if (totalAttempts == 0) 100 else ((totalSteps * 100) / totalAttempts).coerceIn(0, 100)
+                    val missedCount = state.missedPlayableIndices.size
+                    val cleanCount = (totalSteps - missedCount).coerceAtLeast(0)
+                    val accuracy = ((cleanCount * 100) / totalSteps).coerceIn(0, 100)
                     val seconds = (state.elapsedMs / 1000L).coerceAtLeast(1L)
+                    val missedSummary = if (missedCount == 0) {
+                        "Sans faute ! 🌟"
+                    } else if (missedCount == 1) {
+                        "1 note en rouge à revoir"
+                    } else {
+                        "$missedCount notes en rouge à revoir"
+                    }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(22.dp),
@@ -237,10 +245,11 @@ fun ScorePlayScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "$totalSteps étapes jouées • Précision $accuracy % • ${seconds}s",
+                                text = "$cleanCount/$totalSteps justes ($accuracy %) • $missedSummary • ${seconds}s",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF065F46)
+                                color = Color(0xFF065F46),
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -320,6 +329,7 @@ fun ScorePlayScreen(
                             pageStartMeasureIndex = pageStart,
                             measuresPerPage = state.measuresPerPage,
                             currentPlayableIndex = state.currentPlayableIndex,
+                            missedPlayableIndices = state.missedPlayableIndices,
                             leftHandMatched = state.leftHandMatched,
                             rightHandMatched = state.rightHandMatched,
                             isWrongHint = state.feedback is ScorePlayFeedback.GentleHint,

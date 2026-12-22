@@ -50,6 +50,7 @@ fun ScoreGrandStaff(
     pageStartMeasureIndex: Int,
     measuresPerPage: Int,
     currentPlayableIndex: Int,
+    missedPlayableIndices: Set<Int>,
     leftHandMatched: Boolean,
     rightHandMatched: Boolean,
     isWrongHint: Boolean,
@@ -256,12 +257,13 @@ fun ScoreGrandStaff(
                 val playableIdx = step.playableIndex
                 val isStepActive = !completed && playableIdx != null && playableIdx == currentPlayableIndex
                 val isStepDone = completed || (playableIdx != null && playableIdx < currentPlayableIndex)
+                val isStepMissed = playableIdx != null && playableIdx in missedPlayableIndices
 
                 // Clean subtle vertical cursor on the active step (no distracting flashes or sparkles)
                 if (isStepActive) {
                     val cursorWidth = (lineSpacing * 2.35f).coerceAtMost(usableWidth * 0.46f)
-                    val cursorColor = if (isWrongHint) WarmAmber.copy(alpha = 0.16f) else FestiveGold.copy(alpha = 0.18f)
-                    val cursorBorder = if (isWrongHint) WarmAmber.copy(alpha = 0.55f) else FestiveGold.copy(alpha = 0.62f)
+                    val cursorColor = if (isWrongHint) ChristmasRed.copy(alpha = 0.14f) else FestiveGold.copy(alpha = 0.18f)
+                    val cursorBorder = if (isWrongHint) ChristmasRed.copy(alpha = 0.55f) else FestiveGold.copy(alpha = 0.62f)
                     drawRoundRect(
                         color = cursorColor,
                         topLeft = Offset(stepX - cursorWidth / 2f, trebleTopY - lineSpacing * 0.65f),
@@ -281,9 +283,9 @@ fun ScoreGrandStaff(
                 step.treble?.let { ev ->
                     val evColor = eventColor(
                         event = ev,
-                        clef = Clef.TREBLE,
                         isStepActive = isStepActive,
                         isStepDone = isStepDone,
+                        isStepMissed = isStepMissed,
                         isHandMatched = rightHandMatched,
                         isWrongHint = isWrongHint
                     )
@@ -302,9 +304,9 @@ fun ScoreGrandStaff(
                 step.bass?.let { ev ->
                     val evColor = eventColor(
                         event = ev,
-                        clef = Clef.BASS,
                         isStepActive = isStepActive,
                         isStepDone = isStepDone,
+                        isStepMissed = isStepMissed,
                         isHandMatched = leftHandMatched,
                         isWrongHint = isWrongHint
                     )
@@ -325,9 +327,9 @@ fun ScoreGrandStaff(
 
 private fun eventColor(
     event: ScoreNoteEvent,
-    clef: Clef,
     isStepActive: Boolean,
     isStepDone: Boolean,
+    isStepMissed: Boolean,
     isHandMatched: Boolean,
     isWrongHint: Boolean
 ): Color {
@@ -338,12 +340,13 @@ private fun eventColor(
         return if (isStepDone) SlateMuted.copy(alpha = 0.38f) else SlateMuted.copy(alpha = 0.72f)
     }
     return when {
-        // Already-played notes stay calm and subtly dimmed (no bright highlight clutter)
+        // Missed or badly played notes stay bright RED so the child & parent spot them immediately
+        isStepMissed -> ChristmasRed
+        // Cleanly played notes stay calm and subtly dimmed (no bright highlight clutter)
         isStepDone -> SlateDark.copy(alpha = 0.38f)
         isStepActive && isHandMatched -> PineGreen
-        isStepActive && isWrongHint -> WarmAmber
-        isStepActive && clef == Clef.TREBLE -> ChristmasRed
-        isStepActive && clef == Clef.BASS -> Color(0xFF1D4ED8)
+        isStepActive && isWrongHint -> ChristmasRed
+        isStepActive -> Color(0xFF1D4ED8)
         else -> SlateDark
     }
 }
