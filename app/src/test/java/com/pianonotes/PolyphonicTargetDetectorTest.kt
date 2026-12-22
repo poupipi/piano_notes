@@ -229,4 +229,39 @@ class PolyphonicTargetDetectorTest {
             )
         }
     }
+
+    @Test
+    fun fastRetriggerConfirmsBriskRepeatedNotesWithoutDoubleTriggeringOnSustain() {
+        val detector = PolyphonicTargetDetector(
+            requiredStableFrames = 2,
+            refractoryMs = 35L,
+            allowFastRetrigger = true
+        )
+        // Step just confirmed Do4 (60); next step is ALSO Do4 (60) (e.g. Au clair de la lune)
+        detector.onTargetChanged(targetMidi = 60, previousNoteMidi = 60, nowMs = 0L)
+
+        // 1. Holding Do4 steadily (decaying smoothly) must NEVER double-trigger!
+        for (i in 0 until 15) {
+            val decayingAmp = (0.26f - i * 0.008f).coerceAtLeast(0.10f)
+            val held = synthesizeChord(listOf(60 to decayingAmp))
+            assertNull(
+                "Held Do4 sustain must NOT double-trigger repeated Do4",
+                detector.processBuffer(held, nowMs = 12L * (i + 1), rmsThreshold = 0.030f)
+            )
+        }
+
+        // 2. Child briefly lifts finger (damper dip) and re-strikes Do4 briskly -> confirms cleanly!
+        val damperDip = synthesizeChord(listOf(60 to 0.07f))
+        detector.processBuffer(damperDip, nowMs = 200L, rmsThreshold = 0.030f)
+        detector.processBuffer(damperDip, nowMs = 212L, rmsThreshold = 0.030f)
+
+        val freshStrike = synthesizeChord(listOf(60 to 0.24f))
+        var hit: DetectedNote? = null
+        for (i in 0 until 4) {
+            hit = detector.processBuffer(freshStrike, nowMs = 224L + i * 12L, rmsThreshold = 0.030f)
+            if (hit != null) break
+        }
+        assertNotNull("Brisk repeated Do4 after brief damper dip should confirm quickly", hit)
+        assertEquals(60, hit!!.midiNumber)
+    }
 }

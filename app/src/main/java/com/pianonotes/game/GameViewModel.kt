@@ -27,6 +27,7 @@ import com.pianonotes.model.StaffNote
 import com.pianonotes.score.ScoreRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -115,7 +117,6 @@ data class ScoreLibraryUiState(
 
 sealed interface ScorePlayFeedback {
     data object Listening : ScorePlayFeedback
-    data class StepHit(val noteLabel: String) : ScorePlayFeedback
     data class GentleHint(val playedLabel: String, val hintDirection: HintDirection) : ScorePlayFeedback
 }
 
@@ -128,9 +129,7 @@ data class ScorePlayUiState(
     val wrongAttempts: Int = 0,
     val completed: Boolean = false,
     val elapsedMs: Long = 0L,
-    val micLevel: Float = 0f,
     val feedback: ScorePlayFeedback = ScorePlayFeedback.Listening,
-    val isTransitioning: Boolean = false,
     val audioError: String? = null
 ) {
     val activeStep: ScoreStep?
@@ -157,6 +156,22 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private val polyphonicDetector = PolyphonicTargetDetector(refractoryMs = 120L)
     private val twoHandDetector = TwoHandChordDetector()
 
+    // Dedicated low-latency detectors for brisk sheet-music playback (without altering quiz-mode safeguards)
+    private val scoreStabilizer = NoteStabilizer(
+        targetStableFrames = 2,
+        wrongNoteStableFrames = 8,
+        refractoryMs = 70L
+    )
+    private val scorePolyDetector = PolyphonicTargetDetector(
+        requiredStableFrames = 2,
+        refractoryMs = 35L,
+        allowFastRetrigger = true
+    )
+    private val scoreTwoHandDetector = TwoHandChordDetector(
+        requiredStableFrames = 2,
+        refractoryMs = 65L
+    )
+
     private val _screen = MutableStateFlow<AppScreen>(AppScreen.Home)
     val screen: StateFlow<AppScreen> = _screen.asStateFlow()
 
@@ -174,6 +189,10 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _scorePlayState = MutableStateFlow(ScorePlayUiState())
     val scorePlayState: StateFlow<ScorePlayUiState> = _scorePlayState.asStateFlow()
+
+    // Separate throttled flow for the bottom mic meter so ScoreGrandStaff NEVER redraws on mic level changes
+    private val _scoreMicLevel = MutableStateFlow(0f)
+    val scoreMicLevel: StateFlow<Float> = _scoreMicLevel.asStateFlow()
 
     private val _hapticEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
     val hapticEvents: SharedFlow<Boolean> = _hapticEvents.asSharedFlow()
@@ -886,6 +905,8 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         _scoreLibraryState.update { it.copy(importError = null, importNotice = null) }
     }
 
+    private val scoreDetectorLock = Any()
+
     fun startScorePiece(scoreId: String, initialMeasuresPerPage: Int = 2) {
         stopAudioAndTimers()
         viewModelScope.launch {
@@ -900,15 +921,19 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
 
-            stabilizer.reset()
-            polyphonicDetector.reset()
-            twoHandDetector.reset()
-            lastScoreTrebleMidi = null
-            lastScoreBassMidi = null
-
             val now = SystemClock.elapsedRealtime()
             sessionStartMs = now
             noteShownAtMs = now
+            _scoreMicLevel.value = 0f
+
+            synchronized(scoreDetectorLock) {
+                scoreStabilizer.reset()
+                scorePolyDetector.reset()
+                scoreTwoHandDetector.reset()
+                lastScoreTrebleMidi = null
+                lastScoreBassMidi = null
+                configureDetectorForScoreStepLocked(piece.playableSteps.first(), now)
+            }
 
             _scorePlayState.value = ScorePlayUiState(
                 piece = piece,
@@ -919,12 +944,9 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 wrongAttempts = 0,
                 completed = false,
                 elapsedMs = 0L,
-                micLevel = 0f,
                 feedback = ScorePlayFeedback.Listening,
-                isTransitioning = false,
                 audioError = null
             )
-            configureDetectorForScoreStep(piece.playableSteps.first(), now)
             _screen.value = AppScreen.ScorePlay
             startScoreAudio()
         }
@@ -954,11 +976,15 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             ?: return
         val targetIndex = targetStep.playableIndex ?: return
 
-        transitionJob?.cancel()
-        lastScoreTrebleMidi = null
-        lastScoreBassMidi = null
         val now = SystemClock.elapsedRealtime()
-        configureDetectorForScoreStep(targetStep, now)
+        synchronized(scoreDetectorLock) {
+            scoreStabilizer.reset()
+            scorePolyDetector.reset()
+            scoreTwoHandDetector.reset()
+            lastScoreTrebleMidi = null
+            lastScoreBassMidi = null
+            configureDetectorForScoreStepLocked(targetStep, now)
+        }
 
         val wasCompleted = state.completed
         _scorePlayState.update {
@@ -967,7 +993,6 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 leftHandMatched = false,
                 rightHandMatched = false,
                 completed = false,
-                isTransitioning = false,
                 feedback = ScorePlayFeedback.Listening
             )
         }
@@ -976,11 +1001,11 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun configureDetectorForScoreStep(step: ScoreStep, nowMs: Long) {
+    private fun configureDetectorForScoreStepLocked(step: ScoreStep, nowMs: Long) {
         val treble = step.trebleAttackNote
         val bass = step.bassAttackNote
         if (treble != null && bass != null) {
-            twoHandDetector.onTargetPairChanged(
+            scoreTwoHandDetector.onTargetPairChanged(
                 leftMidi = bass.midiNumber,
                 rightMidi = treble.midiNumber,
                 previousLeftMidi = lastScoreBassMidi,
@@ -989,27 +1014,32 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
             )
         } else {
             val single = treble ?: bass ?: return
-            // Prefer the other hand's held note or the previous note of this hand for legato overlap suppression
-            val prevMidi = if (treble != null) {
-                lastScoreBassMidi ?: lastScoreTrebleMidi
+            val sameHandPrev = if (treble != null) lastScoreTrebleMidi else lastScoreBassMidi
+            val otherHandPrev = if (treble != null) lastScoreBassMidi else lastScoreTrebleMidi
+            // If repeating the exact same pitch (e.g. Do4 -> Do4 -> Do4), pass sameHandPrev so fast
+            // damper-dip re-attack detection activates; otherwise suppress the other hand's held note.
+            val prevMidi = if (sameHandPrev == single.midiNumber) {
+                sameHandPrev
             } else {
-                lastScoreTrebleMidi ?: lastScoreBassMidi
+                otherHandPrev ?: sameHandPrev
             }
-            polyphonicDetector.onTargetChanged(
+            scorePolyDetector.onTargetChanged(
                 targetMidi = single.midiNumber,
                 previousNoteMidi = prevMidi,
                 nowMs = nowMs
             )
             if (prevMidi != null) {
-                stabilizer.onTargetAdvanced(previousMidi = prevMidi, nowMs = nowMs)
+                scoreStabilizer.onTargetAdvanced(previousMidi = prevMidi, nowMs = nowMs)
             }
         }
     }
 
     private fun startScoreAudio() {
         audioJob?.cancel()
-        audioJob = viewModelScope.launch {
+        audioJob = viewModelScope.launch(Dispatchers.Default) {
+            var lastMicUiUpdateMs = 0L
             microphoneEngine.analysisFrames { _settings.value.micSensitivityRms }
+                .buffer(capacity = 2, onBufferOverflow = BufferOverflow.DROP_OLDEST)
                 .catch { err ->
                     _scorePlayState.update {
                         it.copy(audioError = err.message ?: "Erreur microphone")
@@ -1017,29 +1047,37 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 .collect { analysis ->
                     val frame = analysis.pitchFrame
+                    val now = SystemClock.elapsedRealtime()
+
+                    // Throttle mic meter updates (~13 Hz) in its own StateFlow so ScoreGrandStaff never redraws
                     val normalizedLevel = (frame.rms / 0.15f).coerceIn(0f, 1f)
-                    _scorePlayState.update { it.copy(micLevel = normalizedLevel) }
+                    if (now - lastMicUiUpdateMs >= 75L &&
+                        kotlin.math.abs(normalizedLevel - _scoreMicLevel.value) >= 0.03f
+                    ) {
+                        _scoreMicLevel.value = normalizedLevel
+                        lastMicUiUpdateMs = now
+                    }
 
                     val currentState = _scorePlayState.value
-                    if (currentState.isTransitioning || currentState.completed) return@collect
+                    if (currentState.completed) return@collect
                     val piece = currentState.piece ?: return@collect
                     val activeStep = currentState.activeStep ?: return@collect
 
-                    val now = SystemClock.elapsedRealtime()
                     val threshold = _settings.value.micSensitivityRms
                     val validRange = piece.midiRange
-
                     val treble = activeStep.trebleAttackNote
                     val bass = activeStep.bassAttackNote
 
                     if (treble != null && bass != null) {
                         val buf = analysis.samples4096 ?: return@collect
-                        val twoHandResult = twoHandDetector.processBuffer(
-                            samples = buf,
-                            nowMs = now,
-                            rmsThreshold = threshold,
-                            validMidiRange = validRange
-                        )
+                        val twoHandResult = synchronized(scoreDetectorLock) {
+                            scoreTwoHandDetector.processBuffer(
+                                samples = buf,
+                                nowMs = now,
+                                rmsThreshold = threshold,
+                                validMidiRange = validRange
+                            )
+                        }
                         if (twoHandResult.bothConfirmed) {
                             handleScoreStepSuccess(now)
                             return@collect
@@ -1062,27 +1100,33 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
                     // Single-note step (Treble only or Bass only)
                     val singleTarget = treble ?: bass ?: return@collect
-                    val sustainedOtherHandMidi = if (treble != null) lastScoreBassMidi else lastScoreTrebleMidi
+                    val sustainedOtherHandMidi = synchronized(scoreDetectorLock) {
+                        if (treble != null) lastScoreBassMidi else lastScoreTrebleMidi
+                    }
 
                     val polyHit = analysis.samples4096?.let { buf ->
-                        polyphonicDetector.processBuffer(
-                            samples = buf,
-                            nowMs = now,
-                            rmsThreshold = threshold
-                        )
+                        synchronized(scoreDetectorLock) {
+                            scorePolyDetector.processBuffer(
+                                samples = buf,
+                                nowMs = now,
+                                rmsThreshold = threshold
+                            )
+                        }
                     }
                     if (polyHit != null && polyHit.midiNumber == singleTarget.midiNumber) {
                         handleScoreStepSuccess(now)
                         return@collect
                     }
 
-                    val detected = stabilizer.processFrame(
-                        frame = frame,
-                        nowMs = now,
-                        rmsThreshold = threshold,
-                        targetMidi = singleTarget.midiNumber,
-                        validMidiRange = validRange
-                    ) ?: return@collect
+                    val detected = synchronized(scoreDetectorLock) {
+                        scoreStabilizer.processFrame(
+                            frame = frame,
+                            nowMs = now,
+                            rmsThreshold = threshold,
+                            targetMidi = singleTarget.midiNumber,
+                            validMidiRange = validRange
+                        )
+                    } ?: return@collect
 
                     if (detected.midiNumber == singleTarget.midiNumber) {
                         handleScoreStepSuccess(now)
@@ -1103,63 +1147,45 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         val state = _scorePlayState.value
         val piece = state.piece ?: return
         val step = state.activeStep ?: return
-        val notation = _settings.value.notationSystem
-
-        val label = listOfNotNull(
-            step.bassAttackNote?.staffCaptionName(notation),
-            step.trebleAttackNote?.staffCaptionName(notation)
-        ).joinToString(" + ")
-
-        // Remember newly struck notes for legato suppression on subsequent steps
-        step.trebleAttackNote?.let { lastScoreTrebleMidi = it.midiNumber }
-        step.bassAttackNote?.let { lastScoreBassMidi = it.midiNumber }
-
-        if (_settings.value.hapticFeedbackEnabled) {
-            _hapticEvents.tryEmit(true)
-        }
 
         val nextIndex = state.currentPlayableIndex + 1
         if (nextIndex >= piece.totalPlayableSteps) {
             val totalElapsed = (nowMs - sessionStartMs).coerceAtLeast(1000L)
-            stopAudioAndTimers()
+            synchronized(scoreDetectorLock) {
+                step.trebleAttackNote?.let { lastScoreTrebleMidi = it.midiNumber }
+                step.bassAttackNote?.let { lastScoreBassMidi = it.midiNumber }
+            }
+            if (_settings.value.hapticFeedbackEnabled) {
+                _hapticEvents.tryEmit(true)
+            }
             _scorePlayState.update {
                 it.copy(
                     currentPlayableIndex = piece.totalPlayableSteps,
-                    leftHandMatched = true,
-                    rightHandMatched = true,
-                    completed = true,
-                    elapsedMs = totalElapsed,
-                    isTransitioning = false,
-                    feedback = ScorePlayFeedback.StepHit(label)
-                )
-            }
-            return
-        }
-
-        _scorePlayState.update {
-            it.copy(
-                leftHandMatched = step.bassAttackNote != null,
-                rightHandMatched = step.trebleAttackNote != null,
-                isTransitioning = true,
-                feedback = ScorePlayFeedback.StepHit(label)
-            )
-        }
-
-        transitionJob?.cancel()
-        transitionJob = viewModelScope.launch {
-            delay(200L)
-            val nextStep = piece.playableSteps[nextIndex]
-            val readyNow = SystemClock.elapsedRealtime()
-            configureDetectorForScoreStep(nextStep, readyNow)
-            _scorePlayState.update {
-                it.copy(
-                    currentPlayableIndex = nextIndex,
                     leftHandMatched = false,
                     rightHandMatched = false,
-                    isTransitioning = false,
+                    completed = true,
+                    elapsedMs = totalElapsed,
                     feedback = ScorePlayFeedback.Listening
                 )
             }
+            stopAudioAndTimers()
+            return
+        }
+
+        // Advance immediately (0 ms delay, zero transition animation) so brisk melodies track effortlessly!
+        val nextStep = piece.playableSteps[nextIndex]
+        synchronized(scoreDetectorLock) {
+            step.trebleAttackNote?.let { lastScoreTrebleMidi = it.midiNumber }
+            step.bassAttackNote?.let { lastScoreBassMidi = it.midiNumber }
+            configureDetectorForScoreStepLocked(nextStep, nowMs)
+        }
+        _scorePlayState.update {
+            it.copy(
+                currentPlayableIndex = nextIndex,
+                leftHandMatched = false,
+                rightHandMatched = false,
+                feedback = ScorePlayFeedback.Listening
+            )
         }
     }
 

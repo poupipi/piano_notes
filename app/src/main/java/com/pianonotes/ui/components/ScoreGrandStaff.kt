@@ -52,7 +52,6 @@ fun ScoreGrandStaff(
     currentPlayableIndex: Int,
     leftHandMatched: Boolean,
     rightHandMatched: Boolean,
-    isTransitioning: Boolean,
     isWrongHint: Boolean,
     completed: Boolean,
     modifier: Modifier = Modifier,
@@ -258,31 +257,23 @@ fun ScoreGrandStaff(
                 val isStepActive = !completed && playableIdx != null && playableIdx == currentPlayableIndex
                 val isStepDone = completed || (playableIdx != null && playableIdx < currentPlayableIndex)
 
-                // Active step vertical luminous cursor spanning both staves
+                // Clean subtle vertical cursor on the active step (no distracting flashes or sparkles)
                 if (isStepActive) {
-                    val cursorWidth = (lineSpacing * 2.5f).coerceAtMost(usableWidth * 0.48f)
-                    val cursorColor = when {
-                        isTransitioning -> PineGreen.copy(alpha = 0.20f)
-                        isWrongHint -> WarmAmber.copy(alpha = 0.20f)
-                        else -> FestiveGold.copy(alpha = 0.22f)
-                    }
-                    val cursorBorder = when {
-                        isTransitioning -> PineGreen.copy(alpha = 0.65f)
-                        isWrongHint -> WarmAmber.copy(alpha = 0.70f)
-                        else -> FestiveGold.copy(alpha = 0.75f)
-                    }
+                    val cursorWidth = (lineSpacing * 2.35f).coerceAtMost(usableWidth * 0.46f)
+                    val cursorColor = if (isWrongHint) WarmAmber.copy(alpha = 0.16f) else FestiveGold.copy(alpha = 0.18f)
+                    val cursorBorder = if (isWrongHint) WarmAmber.copy(alpha = 0.55f) else FestiveGold.copy(alpha = 0.62f)
                     drawRoundRect(
                         color = cursorColor,
-                        topLeft = Offset(stepX - cursorWidth / 2f, trebleTopY - lineSpacing * 0.75f),
-                        size = Size(cursorWidth, (bassBottomY - trebleTopY) + lineSpacing * 1.5f),
-                        cornerRadius = CornerRadius(lineSpacing * 0.55f, lineSpacing * 0.55f)
+                        topLeft = Offset(stepX - cursorWidth / 2f, trebleTopY - lineSpacing * 0.65f),
+                        size = Size(cursorWidth, (bassBottomY - trebleTopY) + lineSpacing * 1.3f),
+                        cornerRadius = CornerRadius(lineSpacing * 0.50f, lineSpacing * 0.50f)
                     )
                     drawRoundRect(
                         color = cursorBorder,
-                        topLeft = Offset(stepX - cursorWidth / 2f, trebleTopY - lineSpacing * 0.75f),
-                        size = Size(cursorWidth, (bassBottomY - trebleTopY) + lineSpacing * 1.5f),
-                        cornerRadius = CornerRadius(lineSpacing * 0.55f, lineSpacing * 0.55f),
-                        style = Stroke(width = (lineSpacing * 0.10f).coerceAtLeast(1.8f))
+                        topLeft = Offset(stepX - cursorWidth / 2f, trebleTopY - lineSpacing * 0.65f),
+                        size = Size(cursorWidth, (bassBottomY - trebleTopY) + lineSpacing * 1.3f),
+                        cornerRadius = CornerRadius(lineSpacing * 0.50f, lineSpacing * 0.50f),
+                        style = Stroke(width = (lineSpacing * 0.09f).coerceAtLeast(1.6f))
                     )
                 }
 
@@ -293,20 +284,17 @@ fun ScoreGrandStaff(
                         clef = Clef.TREBLE,
                         isStepActive = isStepActive,
                         isStepDone = isStepDone,
-                        isHandMatched = rightHandMatched || isTransitioning,
+                        isHandMatched = rightHandMatched,
                         isWrongHint = isWrongHint
                     )
-                    val showSparkles = isStepActive && ev.requiresAttack && (rightHandMatched || isTransitioning)
                     drawScoreEvent(
                         event = ev,
-                        clef = Clef.TREBLE,
                         centerX = stepX,
                         staffBottomY = trebleBottomY,
                         lineSpacing = lineSpacing,
                         staffLineStroke = staffLineStroke,
                         staffLineColor = staffLineColor,
-                        color = evColor,
-                        showSparkles = showSparkles
+                        color = evColor
                     )
                 }
 
@@ -317,20 +305,17 @@ fun ScoreGrandStaff(
                         clef = Clef.BASS,
                         isStepActive = isStepActive,
                         isStepDone = isStepDone,
-                        isHandMatched = leftHandMatched || isTransitioning,
+                        isHandMatched = leftHandMatched,
                         isWrongHint = isWrongHint
                     )
-                    val showSparkles = isStepActive && ev.requiresAttack && (leftHandMatched || isTransitioning)
                     drawScoreEvent(
                         event = ev,
-                        clef = Clef.BASS,
                         centerX = stepX,
                         staffBottomY = bassBottomY,
                         lineSpacing = lineSpacing,
                         staffLineStroke = staffLineStroke,
                         staffLineColor = staffLineColor,
-                        color = evColor,
-                        showSparkles = showSparkles
+                        color = evColor
                     )
                 }
             }
@@ -347,13 +332,14 @@ private fun eventColor(
     isWrongHint: Boolean
 ): Color {
     if (event.isRest) {
-        return if (isStepDone) SlateMuted.copy(alpha = 0.45f) else SlateMuted
+        return if (isStepDone) SlateMuted.copy(alpha = 0.35f) else SlateMuted
     }
     if (event.isTiedContinuation) {
-        return if (isStepDone) PineGreen.copy(alpha = 0.50f) else SlateMuted.copy(alpha = 0.72f)
+        return if (isStepDone) SlateMuted.copy(alpha = 0.38f) else SlateMuted.copy(alpha = 0.72f)
     }
     return when {
-        isStepDone -> PineGreen.copy(alpha = 0.75f)
+        // Already-played notes stay calm and subtly dimmed (no bright highlight clutter)
+        isStepDone -> SlateDark.copy(alpha = 0.38f)
         isStepActive && isHandMatched -> PineGreen
         isStepActive && isWrongHint -> WarmAmber
         isStepActive && clef == Clef.TREBLE -> ChristmasRed
@@ -364,14 +350,12 @@ private fun eventColor(
 
 private fun DrawScope.drawScoreEvent(
     event: ScoreNoteEvent,
-    clef: Clef,
     centerX: Float,
     staffBottomY: Float,
     lineSpacing: Float,
     staffLineStroke: Float,
     staffLineColor: Color,
-    color: Color,
-    showSparkles: Boolean
+    color: Color
 ) {
     val note = event.note
     if (note == null) {
@@ -428,10 +412,6 @@ private fun DrawScope.drawScoreEvent(
             )
         }
         drawPath(tiePath, color = color, style = Stroke(width = (lineSpacing * 0.11f).coerceAtLeast(1.8f), cap = StrokeCap.Round))
-    }
-
-    if (showSparkles) {
-        drawFestiveSparkles(center = Offset(centerX, noteY), radius = lineSpacing * 1.35f)
     }
 
     val headW = if (event.durationType == NoteDurationType.WHOLE) lineSpacing * 1.24f else lineSpacing * 1.12f

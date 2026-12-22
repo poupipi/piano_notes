@@ -201,6 +201,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
 
         AppScreen.ScorePlay -> ScorePlayScreen(
             state = scorePlayState,
+            micLevelFlow = viewModel.scoreMicLevel,
             settings = settings,
             onBack = viewModel::returnToScoreLibrary,
             onOpenSettings = { showSettingsDialog = true },

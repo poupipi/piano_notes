@@ -1,6 +1,5 @@
 package com.pianonotes.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Mic
@@ -40,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,13 +50,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pianonotes.data.UserSettings
 import com.pianonotes.game.HintDirection
 import com.pianonotes.game.ScorePlayFeedback
 import com.pianonotes.game.ScorePlayUiState
 import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.ui.components.ScoreGrandStaff
-import com.pianonotes.ui.components.SnowfallOverlay
 import com.pianonotes.ui.theme.CardSurface
 import com.pianonotes.ui.theme.ChristmasRed
 import com.pianonotes.ui.theme.ChristmasRedSoft
@@ -69,10 +68,12 @@ import com.pianonotes.ui.theme.SlateMuted
 import com.pianonotes.ui.theme.SnowyBackground
 import com.pianonotes.ui.theme.WarmAmber
 import com.pianonotes.ui.theme.WarmAmberSoft
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun ScorePlayScreen(
     state: ScorePlayUiState,
+    micLevelFlow: StateFlow<Float>,
     settings: UserSettings,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -122,44 +123,12 @@ fun ScorePlayScreen(
                     completed = state.completed
                 )
 
-                // Slim Microphone Listener Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(CardSurface)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Mic,
-                        contentDescription = null,
-                        tint = if (state.micLevel > 0.12f) PineGreen else SlateMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Micro",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SlateMuted
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    LinearProgressIndicator(
-                        progress = { state.micLevel.coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = PineGreen,
-                        trackColor = Color(0xFFE2E8F0)
-                    )
-                }
+                // Isolated composable so mic level updates NEVER recompose ScoreGrandStaff!
+                ScoreMicMeter(micLevelFlow = micLevelFlow)
             }
         }
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            SnowfallOverlay(flakeColor = Color(0xFF93C5FD), flakeCount = 12)
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -353,7 +322,6 @@ fun ScorePlayScreen(
                             currentPlayableIndex = state.currentPlayableIndex,
                             leftHandMatched = state.leftHandMatched,
                             rightHandMatched = state.rightHandMatched,
-                            isTransitioning = state.isTransitioning,
                             isWrongHint = state.feedback is ScorePlayFeedback.GentleHint,
                             completed = state.completed,
                             height = 286.dp
@@ -462,6 +430,42 @@ fun ScorePlayScreen(
 }
 
 @Composable
+private fun ScoreMicMeter(micLevelFlow: StateFlow<Float>) {
+    val micLevel by micLevelFlow.collectAsStateWithLifecycle()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(CardSurface)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Mic,
+            contentDescription = null,
+            tint = if (micLevel > 0.12f) PineGreen else SlateMuted,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Micro",
+            style = MaterialTheme.typography.bodyMedium,
+            color = SlateMuted
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        LinearProgressIndicator(
+            progress = { micLevel.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = PineGreen,
+            trackColor = Color(0xFFE2E8F0)
+        )
+    }
+}
+
+@Composable
 private fun ScoreFeedbackBanner(
     feedback: ScorePlayFeedback,
     audioError: String?,
@@ -506,88 +510,58 @@ private fun ScoreFeedbackBanner(
         return
     }
 
-    AnimatedContent(targetState = feedback, label = "scoreFeedback") { current ->
-        when (current) {
-            ScorePlayFeedback.Listening -> {
-                val oneHandMatched = activeStepIsTwoHand && (leftHandMatched xor rightHandMatched)
-                val text = when {
-                    activeStepIsTwoHand && leftHandMatched && !rightHandMatched ->
-                        "✓ Main gauche ok ! Ajoute la main droite 🎄"
-                    activeStepIsTwoHand && rightHandMatched && !leftHandMatched ->
-                        "✓ Main droite ok ! Ajoute la main gauche ❄️"
-                    activeStepIsTwoHand ->
-                        "👐 Joue les 2 notes surlignées ensemble…"
-                    else ->
-                        "🎼 Joue la note surlignée à ton rythme…"
-                }
-                Surface(
-                    color = if (oneHandMatched) PineGreenSoft else CardSurface,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+    when (feedback) {
+        ScorePlayFeedback.Listening -> {
+            val oneHandMatched = activeStepIsTwoHand && (leftHandMatched xor rightHandMatched)
+            val text = when {
+                activeStepIsTwoHand && leftHandMatched && !rightHandMatched ->
+                    "✓ Main gauche ok ! Ajoute la main droite 🎄"
+                activeStepIsTwoHand && rightHandMatched && !leftHandMatched ->
+                    "✓ Main droite ok ! Ajoute la main gauche ❄️"
+                activeStepIsTwoHand ->
+                    "👐 Joue les 2 notes surlignées ensemble…"
+                else ->
+                    "🎼 Joue la note surlignée à ton rythme…"
+            }
+            Surface(
+                color = if (oneHandMatched) PineGreenSoft else CardSurface,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (oneHandMatched) FontWeight.Bold else FontWeight.Normal,
+                    color = if (oneHandMatched) PineGreen else SlateMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp)
+                )
+            }
+        }
+
+        is ScorePlayFeedback.GentleHint -> {
+            val dirText = when (feedback.hintDirection) {
+                HintDirection.HIGHER -> "plus haut ↑ (à droite)"
+                HintDirection.LOWER -> "plus bas ↓ (à gauche)"
+            }
+            Surface(
+                color = WarmAmberSoft,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
+                    Text(text = "🦌", fontSize = 18.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = text,
+                        text = "Tu as joué ${feedback.playedLabel} — essaie $dirText",
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (oneHandMatched) FontWeight.Bold else FontWeight.Normal,
-                        color = if (oneHandMatched) PineGreen else SlateMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp)
+                        fontWeight = FontWeight.Bold,
+                        color = WarmAmber
                     )
-                }
-            }
-
-            is ScorePlayFeedback.StepHit -> {
-                Surface(
-                    color = PineGreenSoft,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = PineGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Bravo ! ${current.noteLabel}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF065F46)
-                        )
-                    }
-                }
-            }
-
-            is ScorePlayFeedback.GentleHint -> {
-                val dirText = when (current.hintDirection) {
-                    HintDirection.HIGHER -> "plus haut ↑ (à droite)"
-                    HintDirection.LOWER -> "plus bas ↓ (à gauche)"
-                }
-                Surface(
-                    color = WarmAmberSoft,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(text = "🦌", fontSize = 18.sp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Tu as joué ${current.playedLabel} — essaie $dirText",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = WarmAmber
-                        )
-                    }
                 }
             }
         }
