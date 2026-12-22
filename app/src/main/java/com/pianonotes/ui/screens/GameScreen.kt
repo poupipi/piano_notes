@@ -105,8 +105,14 @@ fun GameScreen(
         onDispose { view.keepScreenOn = false }
     }
 
+    val isTwoHands = state.mode == GameMode.TWO_HANDS && state.secondaryTargetNote != null
     val staffHighlight = when {
-        state.isTransitioning -> StaffNoteHighlight.CORRECT
+        state.isTransitioning || (isTwoHands && state.rightHandMatched) -> StaffNoteHighlight.CORRECT
+        state.feedback is PlayFeedback.Wrong -> StaffNoteHighlight.HINT
+        else -> StaffNoteHighlight.NORMAL
+    }
+    val secondaryStaffHighlight = when {
+        state.isTransitioning || (isTwoHands && state.leftHandMatched) -> StaffNoteHighlight.CORRECT
         state.feedback is PlayFeedback.Wrong -> StaffNoteHighlight.HINT
         else -> StaffNoteHighlight.NORMAL
     }
@@ -188,7 +194,13 @@ fun GameScreen(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                FeedbackBanner(feedback = state.feedback, audioError = state.audioError)
+                FeedbackBanner(
+                    feedback = state.feedback,
+                    audioError = state.audioError,
+                    isTwoHands = isTwoHands,
+                    leftHandMatched = state.leftHandMatched,
+                    rightHandMatched = state.rightHandMatched
+                )
 
                 // Slim Microphone Listener Strip
                 Row(
@@ -267,7 +279,7 @@ fun GameScreen(
                             tint = SlateDark
                         )
                     }
-                    if (state.mode == GameMode.FREE_PRACTICE) {
+                    if (state.mode == GameMode.FREE_PRACTICE || state.mode == GameMode.TWO_HANDS) {
                         if (!settings.showNoteNameUnderStaff && !state.showHintName) {
                             IconButton(onClick = onRequestHint, modifier = Modifier.size(38.dp)) {
                                 Icon(
@@ -318,6 +330,7 @@ fun GameScreen(
                         GameMode.TIMED_60S -> "⏱ ${state.remainingSeconds ?: 0} s"
                         GameMode.SPRINT_15_NOTES -> "🎵 ${state.correctCount}/${state.mode.targetNoteCount}"
                         GameMode.FREE_PRACTICE -> "✓ ${state.correctCount} notes"
+                        GameMode.TWO_HANDS -> "👐 ${state.correctCount} accords"
                     }
                     CompactHudChip(
                         text = thirdText,
@@ -520,36 +533,68 @@ fun GameScreen(
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val isTreble = state.targetNote.clef == Clef.TREBLE
-                            Surface(
-                                color = if (isTreble) ChristmasRedSoft else Color(0xFFDBEAFE),
-                                shape = RoundedCornerShape(999.dp)
+                        if (isTwoHands) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = if (isTreble) "🎄 Clé de sol (main droite)" else "❄️ Clé de fa (main gauche)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isTreble) ChristmasRed else Color(0xFF1D4ED8),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
-                                )
-                            }
-
-                            if (state.targetNote.accidental != Accidental.NATURAL) {
                                 Surface(
-                                    color = FestiveGoldSoft,
+                                    color = if (state.leftHandMatched) PineGreenSoft else Color(0xFFDBEAFE),
                                     shape = RoundedCornerShape(999.dp)
                                 ) {
                                     Text(
-                                        text = if (state.targetNote.accidental == Accidental.SHARP) "Touche noire ♯" else "Touche noire ♭",
+                                        text = if (state.leftHandMatched) "✓ Main gauche (fa)" else "❄️ Main gauche (fa)",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF92400E),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        color = if (state.leftHandMatched) PineGreen else Color(0xFF1D4ED8),
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 3.dp)
                                     )
+                                }
+                                Surface(
+                                    color = if (state.rightHandMatched) PineGreenSoft else ChristmasRedSoft,
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.rightHandMatched) "✓ Main droite (sol)" else "🎄 Main droite (sol)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (state.rightHandMatched) PineGreen else ChristmasRed,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val isTreble = state.targetNote.clef == Clef.TREBLE
+                                Surface(
+                                    color = if (isTreble) ChristmasRedSoft else Color(0xFFDBEAFE),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (isTreble) "🎄 Clé de sol (main droite)" else "❄️ Clé de fa (main gauche)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isTreble) ChristmasRed else Color(0xFF1D4ED8),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                                    )
+                                }
+
+                                if (state.targetNote.accidental != Accidental.NATURAL) {
+                                    Surface(
+                                        color = FestiveGoldSoft,
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = if (state.targetNote.accidental == Accidental.SHARP) "Touche noire ♯" else "Touche noire ♭",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF92400E),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -559,58 +604,118 @@ fun GameScreen(
                         MusicStaff(
                             note = state.targetNote,
                             highlight = staffHighlight,
+                            secondaryNote = state.secondaryTargetNote,
+                            secondaryHighlight = secondaryStaffHighlight,
                             height = 226.dp
                         )
 
-                        // Always show the target note name (and German animal figurine!) under the staves
+                        // Always show the target note name(s) (and German animal figurine!) under the staves
                         if (settings.showNoteNameUnderStaff || state.showHintName) {
                             Spacer(modifier = Modifier.height(4.dp))
                             val target = state.targetNote
+                            val secondary = state.secondaryTargetNote
                             val isGerman = settings.notationSystem == NoteNotationSystem.GERMAN
-                            val accidentalHint = when (target.accidental) {
-                                Accidental.SHARP -> "  • touche noire à droite"
-                                Accidental.FLAT -> "  • touche noire à gauche"
-                                Accidental.NATURAL -> ""
-                            }
-                            Surface(
-                                color = if (isGerman) FestiveGoldSoft else PineGreenSoft,
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                            if (secondary != null && state.mode == GameMode.TWO_HANDS) {
+                                Surface(
+                                    color = if (isGerman) FestiveGoldSoft else PineGreenSoft,
+                                    shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    if (isGerman) {
-                                        val mascot = target.germanMascot
-                                        Text(text = mascot.emoji, fontSize = 24.sp)
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "${target.staffCaptionName(settings.notationSystem)} — ${mascot.animalName}",
-                                            fontSize = 20.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF92400E)
-                                        )
-                                        if (accidentalHint.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (isGerman) {
+                                            val bassMascot = secondary.germanMascot
+                                            val trebleMascot = target.germanMascot
+                                            Text(text = bassMascot.emoji, fontSize = 21.sp)
                                             Text(
-                                                text = accidentalHint,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = Color(0xFFB45309)
+                                                text = secondary.staffCaptionName(settings.notationSystem),
+                                                fontSize = 19.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (state.leftHandMatched) PineGreen else Color(0xFF92400E)
+                                            )
+                                            Text(
+                                                text = "+",
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = SlateMuted
+                                            )
+                                            Text(text = trebleMascot.emoji, fontSize = 21.sp)
+                                            Text(
+                                                text = target.staffCaptionName(settings.notationSystem),
+                                                fontSize = 19.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (state.rightHandMatched) PineGreen else Color(0xFF92400E)
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "G : ${secondary.staffCaptionName(settings.notationSystem)}",
+                                                fontSize = 19.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (state.leftHandMatched) PineGreen else Color(0xFF1D4ED8)
+                                            )
+                                            Text(
+                                                text = "+",
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = SlateMuted
+                                            )
+                                            Text(
+                                                text = "D : ${target.staffCaptionName(settings.notationSystem)}",
+                                                fontSize = 19.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (state.rightHandMatched) PineGreen else ChristmasRed
                                             )
                                         }
-                                    } else {
-                                        Text(
-                                            text = target.staffCaptionName(settings.notationSystem),
-                                            fontSize = 21.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = PineGreen
-                                        )
-                                        if (accidentalHint.isNotEmpty()) {
+                                    }
+                                }
+                            } else {
+                                val accidentalHint = when (target.accidental) {
+                                    Accidental.SHARP -> "  • touche noire à droite"
+                                    Accidental.FLAT -> "  • touche noire à gauche"
+                                    Accidental.NATURAL -> ""
+                                }
+                                Surface(
+                                    color = if (isGerman) FestiveGoldSoft else PineGreenSoft,
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        if (isGerman) {
+                                            val mascot = target.germanMascot
+                                            Text(text = mascot.emoji, fontSize = 24.sp)
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = accidentalHint,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = Color(0xFF047857)
+                                                text = "${target.staffCaptionName(settings.notationSystem)} — ${mascot.animalName}",
+                                                fontSize = 20.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF92400E)
                                             )
+                                            if (accidentalHint.isNotEmpty()) {
+                                                Text(
+                                                    text = accidentalHint,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color(0xFFB45309)
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = target.staffCaptionName(settings.notationSystem),
+                                                fontSize = 21.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = PineGreen
+                                            )
+                                            if (accidentalHint.isNotEmpty()) {
+                                                Text(
+                                                    text = accidentalHint,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color(0xFF047857)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -650,7 +755,13 @@ private fun CompactHudChip(
 }
 
 @Composable
-private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
+private fun FeedbackBanner(
+    feedback: PlayFeedback,
+    audioError: String?,
+    isTwoHands: Boolean = false,
+    leftHandMatched: Boolean = false,
+    rightHandMatched: Boolean = false
+) {
     if (audioError != null) {
         Surface(
             color = WarmAmberSoft,
@@ -672,15 +783,27 @@ private fun FeedbackBanner(feedback: PlayFeedback, audioError: String?) {
     AnimatedContent(targetState = feedback, label = "feedbackBanner") { current ->
         when (current) {
             PlayFeedback.Idle -> {
+                val oneHandMatched = isTwoHands && (leftHandMatched xor rightHandMatched)
+                val idleText = when {
+                    isTwoHands && leftHandMatched && !rightHandMatched ->
+                        "✓ Main gauche ok ! Ajoute la main droite 🎄"
+                    isTwoHands && rightHandMatched && !leftHandMatched ->
+                        "✓ Main droite ok ! Ajoute la main gauche ❄️"
+                    isTwoHands ->
+                        "👐 Joue les 2 notes ensemble sur ton piano…"
+                    else ->
+                        "🎅 Les lutins écoutent ton piano…"
+                }
                 Surface(
-                    color = CardSurface,
+                    color = if (oneHandMatched) PineGreenSoft else CardSurface,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "🎅 Les lutins écoutent ton piano…",
+                        text = idleText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SlateMuted,
+                        fontWeight = if (oneHandMatched) FontWeight.Bold else FontWeight.Normal,
+                        color = if (oneHandMatched) PineGreen else SlateMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp)
                     )

@@ -210,6 +210,74 @@ class GameLogicTest {
     }
 
     @Test
+    fun twoHandNoteGeneratorEnforcesClefIntervalAndNoRepeatInvariants() {
+        for (level in DifficultyLevel.entries) {
+            val allPairs = com.pianonotes.game.TwoHandNoteGenerator.pairsForLevel(level)
+            assertTrue("Level $level should produce valid two-hand pairs", allPairs.size >= 10)
+            for (pair in allPairs) {
+                assertEquals(Clef.BASS, pair.bassNote.clef)
+                assertTrue("Bass note must be below C4", pair.bassNote.midiNumber < 60)
+                assertEquals(Clef.TREBLE, pair.trebleNote.clef)
+                assertTrue("Treble note must be >= C4", pair.trebleNote.midiNumber >= 60)
+                val interval = pair.trebleNote.midiNumber - pair.bassNote.midiNumber
+                assertTrue("Interval must be >= 3 semitones", interval >= 3)
+                assertNotEquals("Exact octave (12) excluded to avoid harmonic overlap", 12, interval)
+                assertNotEquals("Exact twelfth (19) excluded to avoid harmonic overlap", 19, interval)
+            }
+
+            val generator = com.pianonotes.game.TwoHandNoteGenerator(Random(level.levelNumber * 31))
+            generator.reset(level)
+            var prevLeft: Int? = null
+            var prevRight: Int? = null
+            repeat(40) {
+                val next = generator.nextPair()
+                if (prevLeft != null && prevRight != null) {
+                    assertTrue(
+                        "Should not repeat identical pair twice in a row on $level",
+                        next.bassNote.midiNumber != prevLeft || next.trebleNote.midiNumber != prevRight
+                    )
+                }
+                prevLeft = next.bassNote.midiNumber
+                prevRight = next.trebleNote.midiNumber
+            }
+        }
+    }
+
+    @Test
+    fun starsCalculationSupportsTwoHandsMode() {
+        assertEquals(
+            3,
+            ScoreCalculator.calculateStars(
+                mode = GameMode.TWO_HANDS,
+                totalScore = 2400,
+                correctCount = 12,
+                accuracyPercent = 88,
+                averageReactionMs = 2400L
+            )
+        )
+        assertEquals(
+            2,
+            ScoreCalculator.calculateStars(
+                mode = GameMode.TWO_HANDS,
+                totalScore = 900,
+                correctCount = 6,
+                accuracyPercent = 70,
+                averageReactionMs = 3500L
+            )
+        )
+        assertEquals(
+            1,
+            ScoreCalculator.calculateStars(
+                mode = GameMode.TWO_HANDS,
+                totalScore = 200,
+                correctCount = 1,
+                accuracyPercent = 50,
+                averageReactionMs = 5000L
+            )
+        )
+    }
+
+    @Test
     fun formatsInstalledAppVersionWithAndWithoutCommitSha() {
         assertEquals(
             "Version 0.3.1 (7) • d7a56b0",

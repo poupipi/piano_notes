@@ -51,7 +51,9 @@ fun MusicStaff(
     note: StaffNote?,
     highlight: StaffNoteHighlight = StaffNoteHighlight.NORMAL,
     modifier: Modifier = Modifier,
-    height: Dp = 270.dp
+    height: Dp = 270.dp,
+    secondaryNote: StaffNote? = null,
+    secondaryHighlight: StaffNoteHighlight = StaffNoteHighlight.NORMAL
 ) {
     val targetColor = when (highlight) {
         StaffNoteHighlight.NORMAL -> SlateDark
@@ -66,6 +68,21 @@ fun MusicStaff(
             stiffness = Spring.StiffnessMedium
         ),
         label = "noteScale"
+    )
+
+    val secondaryTargetColor = when (secondaryHighlight) {
+        StaffNoteHighlight.NORMAL -> SlateDark
+        StaffNoteHighlight.CORRECT -> PineGreen
+        StaffNoteHighlight.HINT -> WarmAmber
+    }
+    val secondaryColor by animateColorAsState(targetValue = secondaryTargetColor, label = "secondaryNoteColor")
+    val secondaryScale by animateFloatAsState(
+        targetValue = if (secondaryHighlight == StaffNoteHighlight.CORRECT) 1.18f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "secondaryNoteScale"
     )
 
     Canvas(
@@ -95,20 +112,26 @@ fun MusicStaff(
         val staffLineStroke = (lineSpacing * 0.095f).coerceAtLeast(1.8f)
         val staffLineColor = Color(0xFF334155)
 
-        // Subtle highlight behind the active staff so young learners notice immediately which hand plays
-        if (note != null) {
-            val activeTop = if (note.clef == Clef.TREBLE) trebleTopY - lineSpacing * 0.6f else bassTopY - lineSpacing * 0.6f
+        // Subtle highlight behind each active staff so young learners notice immediately which hand(s) play
+        fun drawStaffTint(clef: Clef, isMatched: Boolean) {
+            val activeTop = if (clef == Clef.TREBLE) trebleTopY - lineSpacing * 0.6f else bassTopY - lineSpacing * 0.6f
             val activeHeight = 5.2f * lineSpacing
-            val tint = if (note.clef == Clef.TREBLE) {
-                ChristmasRed.copy(alpha = 0.045f)
-            } else {
-                Color(0xFF1D4ED8).copy(alpha = 0.045f)
+            val tint = when {
+                isMatched -> PineGreen.copy(alpha = 0.085f)
+                clef == Clef.TREBLE -> ChristmasRed.copy(alpha = 0.045f)
+                else -> Color(0xFF1D4ED8).copy(alpha = 0.045f)
             }
             drawRect(
                 color = tint,
                 topLeft = Offset(staffLeft, activeTop),
                 size = Size(staffRight - staffLeft, activeHeight)
             )
+        }
+        if (note != null) {
+            drawStaffTint(note.clef, isMatched = highlight == StaffNoteHighlight.CORRECT)
+        }
+        if (secondaryNote != null && secondaryNote.clef != note?.clef) {
+            drawStaffTint(secondaryNote.clef, isMatched = secondaryHighlight == StaffNoteHighlight.CORRECT)
         }
 
         // Draw 5 lines of Upper (Treble) Staff
@@ -174,92 +197,138 @@ fun MusicStaff(
             color = Color(0xFF1D4ED8)
         )
 
-        // Draw Target Note on its assigned staff (Treble or Bass)
+        val noteCenterX = (clefCenterX + lineSpacing * 2.1f + staffRight) / 2f
+
+        // Draw Primary Target Note (Treble or Bass)
         if (note != null) {
-            val noteCenterX = (clefCenterX + lineSpacing * 2.1f + staffRight) / 2f
-            val baseBottomY = if (note.clef == Clef.TREBLE) trebleBottomY else bassBottomY
-            val noteCenterY = baseBottomY - note.staffStep * (lineSpacing / 2f)
-
-            // Ledger line below bottom line of Treble Staff (Do4 in Treble Clef)
-            if (note.clef == Clef.TREBLE && note.needsBottomLedgerLine) {
-                val ledgerHalfWidth = lineSpacing * 1.05f
-                drawLine(
-                    color = staffLineColor,
-                    start = Offset(noteCenterX - ledgerHalfWidth, trebleBottomY + lineSpacing),
-                    end = Offset(noteCenterX + ledgerHalfWidth, trebleBottomY + lineSpacing),
-                    strokeWidth = staffLineStroke * 1.2f,
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // Ledger line above top line of Bass Staff (Do4 in Bass Clef)
-            if (note.clef == Clef.BASS && note.needsTopLedgerLine) {
-                val ledgerHalfWidth = lineSpacing * 1.05f
-                drawLine(
-                    color = staffLineColor,
-                    start = Offset(noteCenterX - ledgerHalfWidth, bassTopY - lineSpacing),
-                    end = Offset(noteCenterX + ledgerHalfWidth, bassTopY - lineSpacing),
-                    strokeWidth = staffLineStroke * 1.2f,
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // Accidental symbol (♯ or ♭) immediately to the left of the notehead
-            when (note.accidental) {
-                Accidental.SHARP -> drawSharpSymbol(
-                    center = Offset(noteCenterX - lineSpacing * 1.48f, noteCenterY),
-                    unit = lineSpacing,
-                    color = noteColor
-                )
-                Accidental.FLAT -> drawFlatSymbol(
-                    center = Offset(noteCenterX - lineSpacing * 1.40f, noteCenterY),
-                    unit = lineSpacing,
-                    color = noteColor
-                )
-                Accidental.NATURAL -> Unit
-            }
-
-            // Festive celebration sparkles on correct hit
-            if (highlight == StaffNoteHighlight.CORRECT) {
-                drawFestiveSparkles(
-                    center = Offset(noteCenterX, noteCenterY),
-                    radius = lineSpacing * 1.65f
-                )
-            }
-
-            val headWidth = lineSpacing * 1.26f * noteScale
-            val headHeight = lineSpacing * 0.92f * noteScale
-            val stemStroke = (lineSpacing * 0.14f).coerceAtLeast(2.6f)
-            val stemLength = lineSpacing * 3.05f
-
-            val stemX = if (note.stemUp) {
-                noteCenterX + headWidth * 0.44f
-            } else {
-                noteCenterX - headWidth * 0.44f
-            }
-            val stemEndY = if (note.stemUp) {
-                noteCenterY - stemLength
-            } else {
-                noteCenterY + stemLength
-            }
-            drawLine(
-                color = noteColor,
-                start = Offset(stemX, noteCenterY),
-                end = Offset(stemX, stemEndY),
-                strokeWidth = stemStroke,
-                cap = StrokeCap.Round
+            drawSingleStaffNote(
+                note = note,
+                noteCenterX = noteCenterX,
+                trebleBottomY = trebleBottomY,
+                bassTopY = bassTopY,
+                bassBottomY = bassBottomY,
+                lineSpacing = lineSpacing,
+                staffLineStroke = staffLineStroke,
+                staffLineColor = staffLineColor,
+                noteColor = noteColor,
+                noteScale = noteScale,
+                showSparkles = highlight == StaffNoteHighlight.CORRECT
             )
-
-            withTransform({
-                rotate(degrees = -18f, pivot = Offset(noteCenterX, noteCenterY))
-            }) {
-                drawOval(
-                    color = noteColor,
-                    topLeft = Offset(noteCenterX - headWidth / 2f, noteCenterY - headHeight / 2f),
-                    size = Size(headWidth, headHeight)
-                )
-            }
         }
+
+        // Draw Secondary Target Note simultaneously (e.g. Left Hand Bass note in Two-Hands mode)
+        if (secondaryNote != null) {
+            drawSingleStaffNote(
+                note = secondaryNote,
+                noteCenterX = noteCenterX,
+                trebleBottomY = trebleBottomY,
+                bassTopY = bassTopY,
+                bassBottomY = bassBottomY,
+                lineSpacing = lineSpacing,
+                staffLineStroke = staffLineStroke,
+                staffLineColor = staffLineColor,
+                noteColor = secondaryColor,
+                noteScale = secondaryScale,
+                showSparkles = secondaryHighlight == StaffNoteHighlight.CORRECT
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawSingleStaffNote(
+    note: StaffNote,
+    noteCenterX: Float,
+    trebleBottomY: Float,
+    bassTopY: Float,
+    bassBottomY: Float,
+    lineSpacing: Float,
+    staffLineStroke: Float,
+    staffLineColor: Color,
+    noteColor: Color,
+    noteScale: Float,
+    showSparkles: Boolean
+) {
+    val baseBottomY = if (note.clef == Clef.TREBLE) trebleBottomY else bassBottomY
+    val noteCenterY = baseBottomY - note.staffStep * (lineSpacing / 2f)
+
+    // Ledger line below bottom line of Treble Staff (Do4 in Treble Clef)
+    if (note.clef == Clef.TREBLE && note.needsBottomLedgerLine) {
+        val ledgerHalfWidth = lineSpacing * 1.05f
+        drawLine(
+            color = staffLineColor,
+            start = Offset(noteCenterX - ledgerHalfWidth, trebleBottomY + lineSpacing),
+            end = Offset(noteCenterX + ledgerHalfWidth, trebleBottomY + lineSpacing),
+            strokeWidth = staffLineStroke * 1.2f,
+            cap = StrokeCap.Round
+        )
+    }
+
+    // Ledger line above top line of Bass Staff (Do4 in Bass Clef)
+    if (note.clef == Clef.BASS && note.needsTopLedgerLine) {
+        val ledgerHalfWidth = lineSpacing * 1.05f
+        drawLine(
+            color = staffLineColor,
+            start = Offset(noteCenterX - ledgerHalfWidth, bassTopY - lineSpacing),
+            end = Offset(noteCenterX + ledgerHalfWidth, bassTopY - lineSpacing),
+            strokeWidth = staffLineStroke * 1.2f,
+            cap = StrokeCap.Round
+        )
+    }
+
+    // Accidental symbol (♯ or ♭) immediately to the left of the notehead
+    when (note.accidental) {
+        Accidental.SHARP -> drawSharpSymbol(
+            center = Offset(noteCenterX - lineSpacing * 1.48f, noteCenterY),
+            unit = lineSpacing,
+            color = noteColor
+        )
+        Accidental.FLAT -> drawFlatSymbol(
+            center = Offset(noteCenterX - lineSpacing * 1.40f, noteCenterY),
+            unit = lineSpacing,
+            color = noteColor
+        )
+        Accidental.NATURAL -> Unit
+    }
+
+    // Festive celebration sparkles on correct hit
+    if (showSparkles) {
+        drawFestiveSparkles(
+            center = Offset(noteCenterX, noteCenterY),
+            radius = lineSpacing * 1.65f
+        )
+    }
+
+    val headWidth = lineSpacing * 1.26f * noteScale
+    val headHeight = lineSpacing * 0.92f * noteScale
+    val stemStroke = (lineSpacing * 0.14f).coerceAtLeast(2.6f)
+    val stemLength = lineSpacing * 3.05f
+
+    val stemX = if (note.stemUp) {
+        noteCenterX + headWidth * 0.44f
+    } else {
+        noteCenterX - headWidth * 0.44f
+    }
+    val stemEndY = if (note.stemUp) {
+        noteCenterY - stemLength
+    } else {
+        noteCenterY + stemLength
+    }
+    drawLine(
+        color = noteColor,
+        start = Offset(stemX, noteCenterY),
+        end = Offset(stemX, stemEndY),
+        strokeWidth = stemStroke,
+        cap = StrokeCap.Round
+    )
+
+    withTransform({
+        rotate(degrees = -18f, pivot = Offset(noteCenterX, noteCenterY))
+    }) {
+        drawOval(
+            color = noteColor,
+            topLeft = Offset(noteCenterX - headWidth / 2f, noteCenterY - headHeight / 2f),
+            size = Size(headWidth, headHeight)
+        )
     }
 }
 

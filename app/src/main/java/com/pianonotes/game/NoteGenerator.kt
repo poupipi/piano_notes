@@ -53,3 +53,95 @@ class NoteGenerator(
         bag.addAll(pool)
     }
 }
+
+/**
+ * A simultaneous two-hand prompt combining one Bass Clef (left hand) note and one Treble Clef (right hand) note.
+ */
+data class TwoHandPair(
+    val bassNote: StaffNote,
+    val trebleNote: StaffNote
+)
+
+/**
+ * Generates comfortable simultaneous two-hand pairs (Bass Clef < C4 + Treble Clef >= C4)
+ * for any [DifficultyLevel], excluding exact octaves (12 semitones) and twelfths (19 semitones)
+ * to prevent acoustic piano harmonic collisions, and avoiding consecutive repeats on either hand.
+ */
+class TwoHandNoteGenerator(
+    private val random: Random = Random.Default
+) {
+    private var level: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL
+    private val bag = ArrayDeque<TwoHandPair>()
+    private var lastBassMidi: Int? = null
+    private var lastTrebleMidi: Int? = null
+
+    fun reset(difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL) {
+        level = difficulty
+        bag.clear()
+        lastBassMidi = null
+        lastTrebleMidi = null
+    }
+
+    fun nextPair(): TwoHandPair {
+        if (bag.isEmpty()) {
+            refillBag()
+        }
+        var candidate = bag.removeFirst()
+        // Prefer pairs that don't repeat either hand's previous key (prevents held-key carryover)
+        var attempts = 0
+        while (attempts < bag.size &&
+            (candidate.bassNote.midiNumber == lastBassMidi || candidate.trebleNote.midiNumber == lastTrebleMidi)
+        ) {
+            bag.addLast(candidate)
+            candidate = bag.removeFirst()
+            attempts++
+        }
+        // Fallback: at minimum avoid repeating the exact same pair twice in a row
+        if (candidate.bassNote.midiNumber == lastBassMidi &&
+            candidate.trebleNote.midiNumber == lastTrebleMidi &&
+            bag.isNotEmpty()
+        ) {
+            bag.addLast(candidate)
+            candidate = bag.removeFirst()
+        }
+        lastBassMidi = candidate.bassNote.midiNumber
+        lastTrebleMidi = candidate.trebleNote.midiNumber
+        return candidate
+    }
+
+    private fun refillBag() {
+        val pool = pairsForLevel(level).toMutableList()
+        pool.shuffle(random)
+        if (lastBassMidi != null && lastTrebleMidi != null && pool.size > 1) {
+            val freshIndex = pool.indexOfFirst {
+                it.bassNote.midiNumber != lastBassMidi && it.trebleNote.midiNumber != lastTrebleMidi
+            }
+            if (freshIndex > 0) {
+                val tmp = pool[0]
+                pool[0] = pool[freshIndex]
+                pool[freshIndex] = tmp
+            }
+        }
+        bag.addAll(pool)
+    }
+
+    companion object {
+        fun pairsForLevel(level: DifficultyLevel): List<TwoHandPair> {
+            val notes = NoteCatalog.notesForLevel(level)
+            val bassNotes = notes.filter { it.clef == com.pianonotes.model.Clef.BASS && it.midiNumber < 60 }
+            val trebleNotes = notes.filter { it.clef == com.pianonotes.model.Clef.TREBLE && it.midiNumber >= 60 }
+            val pairs = mutableListOf<TwoHandPair>()
+            for (bass in bassNotes) {
+                for (treble in trebleNotes) {
+                    val interval = treble.midiNumber - bass.midiNumber
+                    // Keep comfortable hand separation (>= minor 3rd) and exclude exact octave/12th harmonics
+                    if (interval >= 3 && interval != 12 && interval != 19) {
+                        pairs.add(TwoHandPair(bassNote = bass, trebleNote = treble))
+                    }
+                }
+            }
+            return pairs
+        }
+    }
+}
+
