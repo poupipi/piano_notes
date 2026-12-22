@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.pianonotes.audio.MicrophoneEngine
 import com.pianonotes.audio.NoteStabilizer
 import com.pianonotes.audio.PolyphonicTargetDetector
+import com.pianonotes.audio.TwoHandChordDetector
 import com.pianonotes.data.PreferencesStore
 import com.pianonotes.data.UserSettings
 import com.pianonotes.model.ChristmasOrnament
@@ -67,6 +68,9 @@ data class GameUiState(
     val mode: GameMode = GameMode.FREE_PRACTICE,
     val difficulty: DifficultyLevel = DifficultyLevel.LEVEL_1_F3_G4_NATURAL,
     val targetNote: StaffNote = NoteCatalog.trebleNaturalNotes.first(),
+    val secondaryTargetNote: StaffNote? = null,
+    val leftHandMatched: Boolean = false,
+    val rightHandMatched: Boolean = false,
     val score: Int = 0,
     val streak: Int = 0,
     val bestStreak: Int = 0,
@@ -98,8 +102,10 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private val preferencesStore = PreferencesStore(application.applicationContext)
     private val microphoneEngine = MicrophoneEngine()
     private val noteGenerator = NoteGenerator()
+    private val twoHandGenerator = TwoHandNoteGenerator()
     private val stabilizer = NoteStabilizer()
     private val polyphonicDetector = PolyphonicTargetDetector(refractoryMs = 120L)
+    private val twoHandDetector = TwoHandChordDetector()
 
     private val _screen = MutableStateFlow<AppScreen>(AppScreen.Home)
     val screen: StateFlow<AppScreen> = _screen.asStateFlow()
@@ -162,22 +168,41 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     fun startGame(mode: GameMode, difficulty: DifficultyLevel = _settings.value.selectedDifficulty) {
         stopAudioAndTimers()
         noteGenerator.reset(difficulty)
+        twoHandGenerator.reset(difficulty)
         stabilizer.reset()
         polyphonicDetector.reset()
+        twoHandDetector.reset()
         reactionTimesMs.clear()
         hadWrongAttemptOnCurrentNote = false
 
-        val firstNote = noteGenerator.nextNote()
         val now = SystemClock.elapsedRealtime()
         sessionStartMs = now
         noteShownAtMs = now
-        polyphonicDetector.onTargetChanged(
-            targetMidi = firstNote.midiNumber,
-            previousNoteMidi = null,
-            nowMs = now
-        )
 
-        // Continue decorating the current tree across sessions unless it was already completed (12/12)
+        val firstTarget: StaffNote
+        val firstSecondary: StaffNote?
+        if (mode == GameMode.TWO_HANDS) {
+            val pair = twoHandGenerator.nextPair()
+            firstTarget = pair.trebleNote
+            firstSecondary = pair.bassNote
+            twoHandDetector.onTargetPairChanged(
+                leftMidi = pair.bassNote.midiNumber,
+                rightMidi = pair.trebleNote.midiNumber,
+                previousLeftMidi = null,
+                previousRightMidi = null,
+                nowMs = now
+            )
+        } else {
+            firstTarget = noteGenerator.nextNote()
+            firstSecondary = null
+            polyphonicDetector.onTargetChanged(
+                targetMidi = firstTarget.midiNumber,
+                previousNoteMidi = null,
+                nowMs = now
+            )
+        }
+
+        // Continue decorating the current tree across sessions unless it was already completed (24/24)
         val initialDecorations = _settings.value.currentTreeDecorations.let { saved ->
             if (saved >= ChristmasRewards.maxDecorations) 0 else saved
         }
@@ -190,7 +215,10 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         _gameState.value = GameUiState(
             mode = mode,
             difficulty = difficulty,
-            targetNote = firstNote,
+            targetNote = firstTarget,
+            secondaryTargetNote = firstSecondary,
+            leftHandMatched = false,
+            rightHandMatched = false,
             treeDecorations = initialDecorations,
             peakTreeDecorations = initialDecorations,
             remainingSeconds = mode.durationSeconds,
@@ -227,7 +255,9 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
     fun finishCurrentGame() {
         val state = _gameState.value
-        if (state.correctCount == 0 && state.mode == GameMode.FREE_PRACTICE) {
+        if (state.correctCount == 0 &&
+            (state.mode == GameMode.FREE_PRACTICE || state.mode == GameMode.TWO_HANDS)
+        ) {
             returnHome()
             return
         }
@@ -268,9 +298,39 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
                     val now = SystemClock.elapsedRealtime()
                     val threshold = _settings.value.micSensitivityRms
+                    val validRange = validMidiRangeFor(currentState.difficulty)
 
-                    // Path A: Polyphonic Goertzel detector catches the target note EVEN during
-                    // legato overlap while the child's finger is still holding the previous key!
+                    // Two-Hands Simultaneous Mode: dedicated polyphonic FFT + Goertzel chord detector
+                    if (currentState.mode == GameMode.TWO_HANDS && currentState.secondaryTargetNote != null) {
+                        val buf = analysis.samples4096 ?: return@collect
+                        val twoHandResult = twoHandDetector.processBuffer(
+                            samples = buf,
+                            nowMs = now,
+                            rmsThreshold = threshold,
+                            validMidiRange = validRange
+                        )
+                        if (twoHandResult.bothConfirmed) {
+                            handleTwoHandSuccess(now)
+                            return@collect
+                        }
+                        if (twoHandResult.leftMatched != currentState.leftHandMatched ||
+                            twoHandResult.rightMatched != currentState.rightHandMatched
+                        ) {
+                            _gameState.update {
+                                it.copy(
+                                    leftHandMatched = twoHandResult.leftMatched,
+                                    rightHandMatched = twoHandResult.rightMatched
+                                )
+                            }
+                        }
+                        val wrongNote = twoHandResult.wrongDetectedNote
+                        if (wrongNote != null) {
+                            handleTwoHandWrong(wrongNote)
+                        }
+                        return@collect
+                    }
+
+                    // Single-Note Modes: Path A (Polyphonic Goertzel legato) + Path B (Monophonic YIN)
                     val polyHit = analysis.samples4096?.let { buf ->
                         polyphonicDetector.processBuffer(
                             samples = buf,
@@ -283,8 +343,6 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                         return@collect
                     }
 
-                    // Path B: Monophonic YIN + NoteStabilizer (handles both target hits and strict wrong notes)
-                    val validRange = validMidiRangeFor(currentState.difficulty)
                     val detected = stabilizer.processFrame(
                         frame = frame,
                         nowMs = now,
@@ -295,6 +353,154 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
                     handleDetectedNoteInGame(detected, now)
                 }
+        }
+    }
+
+    private fun handleTwoHandSuccess(nowMs: Long) {
+        val state = _gameState.value
+        val rightTarget = state.targetNote
+        val leftTarget = state.secondaryTargetNote ?: return
+
+        val reactionMs = (nowMs - noteShownAtMs).coerceAtLeast(50L)
+        reactionTimesMs.add(reactionMs)
+
+        val award = ScoreCalculator.calculateAward(
+            reactionTimeMs = reactionMs,
+            currentStreak = state.streak,
+            hadWrongAttemptOnCurrentNote = hadWrongAttemptOnCurrentNote,
+            difficulty = state.difficulty
+        )
+
+        val newCorrectCount = state.correctCount + 1
+        val newBestStreak = maxOf(state.bestStreak, award.newStreak)
+        val progress = ChristmasRewards.advanceScene(
+            currentDecorations = state.treeDecorations,
+            currentSantaGlowLevel = state.santaGlowLevel,
+            isCorrect = true
+        )
+        val newDecorations = progress.decorations
+        val newSantaGlowLevel = progress.santaGlowLevel
+        val addedOrnament = progress.addedOrnament
+        val newPeakDecorations = maxOf(state.peakTreeDecorations, newDecorations)
+
+        if (_settings.value.hapticFeedbackEnabled) {
+            _hapticEvents.tryEmit(true)
+        }
+
+        viewModelScope.launch {
+            preferencesStore.updateTreeDecorations(
+                currentCount = newDecorations,
+                incrementTotalNotes = true
+            )
+        }
+
+        val praise = when {
+            addedOrnament?.id == "santa_claus" -> "✨ Le Père Noël s'illumine ! 🎅"
+            newSantaGlowLevel > 0 -> "✨ Éclat magique +$newSantaGlowLevel ! 🎅"
+            else -> christmasPraises[newCorrectCount % christmasPraises.size]
+        }
+        val notation = _settings.value.notationSystem
+        val hitLabel = "${leftTarget.staffCaptionName(notation)} + ${rightTarget.staffCaptionName(notation)}"
+
+        _gameState.update {
+            it.copy(
+                score = it.score + award.totalPoints,
+                streak = award.newStreak,
+                bestStreak = newBestStreak,
+                correctCount = newCorrectCount,
+                treeDecorations = newDecorations,
+                santaGlowLevel = newSantaGlowLevel,
+                peakTreeDecorations = newPeakDecorations,
+                leftHandMatched = true,
+                rightHandMatched = true,
+                lastReactionMs = reactionMs,
+                isTransitioning = true,
+                feedback = PlayFeedback.Correct(
+                    noteName = hitLabel,
+                    pointsEarned = award.totalPoints,
+                    speedBonus = award.speedBonus,
+                    multiplier = award.multiplier,
+                    reactionTimeMs = reactionMs,
+                    addedOrnament = addedOrnament,
+                    praiseFr = praise
+                )
+            )
+        }
+
+        val prevLeftMidi = leftTarget.midiNumber
+        val prevRightMidi = rightTarget.midiNumber
+        transitionJob?.cancel()
+        transitionJob = viewModelScope.launch {
+            delay(340L)
+            hadWrongAttemptOnCurrentNote = false
+            val nextPair = twoHandGenerator.nextPair()
+            val nextNow = SystemClock.elapsedRealtime()
+            noteShownAtMs = nextNow
+            twoHandDetector.onTargetPairChanged(
+                leftMidi = nextPair.bassNote.midiNumber,
+                rightMidi = nextPair.trebleNote.midiNumber,
+                previousLeftMidi = prevLeftMidi,
+                previousRightMidi = prevRightMidi,
+                nowMs = nextNow
+            )
+            _gameState.update {
+                it.copy(
+                    targetNote = nextPair.trebleNote,
+                    secondaryTargetNote = nextPair.bassNote,
+                    leftHandMatched = false,
+                    rightHandMatched = false,
+                    isTransitioning = false,
+                    showHintName = false
+                )
+            }
+        }
+    }
+
+    private fun handleTwoHandWrong(detected: DetectedNote) {
+        val state = _gameState.value
+        val rightTarget = state.targetNote
+        val leftTarget = state.secondaryTargetNote ?: return
+
+        hadWrongAttemptOnCurrentNote = true
+        val treeWasReset = state.treeDecorations > 0
+        val resetProgress = ChristmasRewards.advanceScene(
+            currentDecorations = state.treeDecorations,
+            currentSantaGlowLevel = state.santaGlowLevel,
+            isCorrect = false
+        )
+        // Give hint direction relative to the unmatched hand (or closer target)
+        val referenceTarget = when {
+            state.leftHandMatched && !state.rightHandMatched -> rightTarget
+            state.rightHandMatched && !state.leftHandMatched -> leftTarget
+            kotlin.math.abs(detected.midiNumber - leftTarget.midiNumber) <=
+                kotlin.math.abs(detected.midiNumber - rightTarget.midiNumber) -> leftTarget
+            else -> rightTarget
+        }
+        val direction = if (detected.midiNumber < referenceTarget.midiNumber) {
+            HintDirection.HIGHER
+        } else {
+            HintDirection.LOWER
+        }
+        if (_settings.value.hapticFeedbackEnabled) {
+            _hapticEvents.tryEmit(false)
+        }
+        if (treeWasReset) {
+            viewModelScope.launch {
+                preferencesStore.updateTreeDecorations(0, incrementTotalNotes = false)
+            }
+        }
+        _gameState.update {
+            it.copy(
+                streak = 0,
+                treeDecorations = resetProgress.decorations,
+                santaGlowLevel = resetProgress.santaGlowLevel,
+                wrongAttempts = it.wrongAttempts + 1,
+                feedback = PlayFeedback.Wrong(
+                    playedLabel = detected.fullLabel(_settings.value.notationSystem),
+                    hintDirection = direction,
+                    treeWasReset = treeWasReset
+                )
+            )
         }
     }
 

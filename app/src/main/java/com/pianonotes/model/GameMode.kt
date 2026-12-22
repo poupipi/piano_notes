@@ -21,6 +21,10 @@ enum class GameMode(
         titleFr = "Sprint 15 notes",
         subtitleFr = "Joue 15 notes le plus vite possible",
         targetNoteCount = 15
+    ),
+    TWO_HANDS(
+        titleFr = "Deux mains ensemble",
+        subtitleFr = "Joue 2 notes à la fois (clé de fa + clé de sol)"
     )
 }
 
@@ -124,6 +128,11 @@ object ScoreCalculator {
         GameMode.FREE_PRACTICE -> when {
             correctCount >= 15 && accuracyPercent >= 85 -> 3
             correctCount >= 8 && accuracyPercent >= 65 -> 2
+            else -> 1
+        }
+        GameMode.TWO_HANDS -> when {
+            correctCount >= 12 && accuracyPercent >= 80 -> 3
+            correctCount >= 6 && accuracyPercent >= 60 -> 2
             else -> 1
         }
     }

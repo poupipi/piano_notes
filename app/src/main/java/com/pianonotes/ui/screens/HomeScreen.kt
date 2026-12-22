@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Piano
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
@@ -263,6 +264,18 @@ fun HomeScreen(
                     iconTint = Color(0xFFB45309),
                     iconBg = FestiveGoldSoft,
                     onClick = { onSelectMode(GameMode.SPRINT_15_NOTES) }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                ModeCard(
+                    title = "${GameMode.TWO_HANDS.titleFr} 👐",
+                    subtitle = GameMode.TWO_HANDS.subtitleFr,
+                    bestScore = settings.bestScoreFor(GameMode.TWO_HANDS, selectedLevel),
+                    icon = Icons.Rounded.Piano,
+                    iconTint = Color(0xFF1D4ED8),
+                    iconBg = Color(0xFFDBEAFE),
+                    onClick = { onSelectMode(GameMode.TWO_HANDS) }
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
