@@ -2,7 +2,9 @@ package com.pianonotes
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -44,12 +46,58 @@ import com.pianonotes.ui.screens.ScorePlayScreen
 import com.pianonotes.ui.screens.TreeScreen
 import com.pianonotes.ui.theme.PianoNotesTheme
 
+private sealed interface IncomingScoreImport {
+    data class FromUri(val uri: Uri) : IncomingScoreImport
+    data class FromLink(val link: String) : IncomingScoreImport
+}
+
 class MainActivity : ComponentActivity() {
+
+    private var pendingIncomingImport by mutableStateOf<IncomingScoreImport?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         setContent {
             PianoNotesTheme {
-                PianoNotesApp()
+                PianoNotesApp(
+                    incomingImport = pendingIncomingImport,
+                    onConsumeIncomingImport = { pendingIncomingImport = null }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { uri ->
+                    pendingIncomingImport = IncomingScoreImport.FromUri(uri)
+                }
+            }
+
+            Intent.ACTION_SEND -> {
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (streamUri != null) {
+                    pendingIncomingImport = IncomingScoreImport.FromUri(streamUri)
+                } else {
+                    val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    if (!sharedText.isNullOrBlank()) {
+                        pendingIncomingImport = IncomingScoreImport.FromLink(sharedText)
+                    }
+                }
             }
         }
     }
@@ -62,7 +110,11 @@ private sealed interface PendingMicAction {
 }
 
 @Composable
-private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
+private fun PianoNotesApp(
+    incomingImport: IncomingScoreImport?,
+    onConsumeIncomingImport: () -> Unit,
+    viewModel: PianoNotesViewModel = viewModel()
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -76,6 +128,25 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
     var pendingAction by remember { mutableStateOf<PendingMicAction?>(null) }
     var showPermissionDeniedDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+
+    // Automatically open ScoreLibrary and import when user shares a Drive link or MusicXML file into the app
+    LaunchedEffect(incomingImport) {
+        when (incomingImport) {
+            is IncomingScoreImport.FromUri -> {
+                viewModel.openScoreLibrary()
+                viewModel.importMusicXml(incomingImport.uri)
+                onConsumeIncomingImport()
+            }
+
+            is IncomingScoreImport.FromLink -> {
+                viewModel.openScoreLibrary()
+                viewModel.importMusicXmlFromGoogleDrive(incomingImport.link)
+                onConsumeIncomingImport()
+            }
+
+            null -> Unit
+        }
+    }
 
     // Pause audio capture automatically when the app goes to background (NOT on screen rotation!)
     DisposableEffect(lifecycleOwner) {
@@ -195,6 +266,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             state = scoreLibraryState,
             onBack = viewModel::returnHome,
             onImportUri = viewModel::importMusicXml,
+            onImportGoogleDriveLink = viewModel::importMusicXmlFromGoogleDrive,
             onOpenScore = { scoreId ->
                 runWithMicPermission(PendingMicAction.StartScore(scoreId))
             },

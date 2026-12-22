@@ -882,6 +882,41 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun importMusicXmlFromGoogleDrive(rawLink: String) {
+        _scoreLibraryState.update { it.copy(isImporting = true, importError = null, importNotice = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                scoreRepository.importFromGoogleDriveLink(rawLink)
+            }
+            val entries = withContext(Dispatchers.IO) {
+                scoreRepository.loadLibraryEntries()
+            }
+            result.fold(
+                onSuccess = { piece ->
+                    val warningSuffix = piece.importWarnings.firstOrNull()?.let { " ($it)" } ?: ""
+                    _scoreLibraryState.update {
+                        it.copy(
+                            entries = entries,
+                            isImporting = false,
+                            importError = null,
+                            importNotice = "« ${piece.title} » téléchargée depuis Google Drive (${piece.totalMeasures} mesures)$warningSuffix"
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _scoreLibraryState.update {
+                        it.copy(
+                            entries = entries,
+                            isImporting = false,
+                            importError = err.message ?: "Impossible de télécharger la partition depuis Google Drive.",
+                            importNotice = null
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun deleteImportedScore(id: String) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {

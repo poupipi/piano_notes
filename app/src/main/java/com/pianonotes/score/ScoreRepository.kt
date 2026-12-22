@@ -73,6 +73,41 @@ class ScoreRepository(private val context: Context) {
         }
     }
 
+    fun importFromGoogleDriveLink(rawLink: String): Result<ScorePiece> {
+        return try {
+            val downloaded = GoogleDriveImporter.downloadFromLink(rawLink)
+            val displayName = downloaded.suggestedFilename
+            val fallbackTitle = displayName
+                .substringBeforeLast('.', displayName)
+                .replace('_', ' ')
+                .trim()
+                .ifBlank { "Partition Google Drive" }
+
+            val id = "imported_${UUID.randomUUID().toString().take(8)}"
+            val parsed = MusicXmlParser.parse(
+                inputStream = ByteArrayInputStream(downloaded.bytes),
+                fallbackTitle = fallbackTitle,
+                id = id,
+                isBuiltIn = false
+            )
+
+            val isZip = downloaded.bytes.size >= 4 &&
+                downloaded.bytes[0] == 0x50.toByte() &&
+                downloaded.bytes[1] == 0x4B.toByte()
+            val ext = when {
+                isZip || displayName.endsWith(".mxl", ignoreCase = true) -> "mxl"
+                displayName.endsWith(".xml", ignoreCase = true) -> "xml"
+                else -> "musicxml"
+            }
+            val destFile = File(storageDir, "$id.$ext")
+            destFile.writeBytes(downloaded.bytes)
+            cachedImported[id] = parsed
+            Result.success(parsed)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     fun deleteImportedScore(id: String): Boolean {
         if (!id.startsWith("imported_")) return false
         cachedImported.remove(id)

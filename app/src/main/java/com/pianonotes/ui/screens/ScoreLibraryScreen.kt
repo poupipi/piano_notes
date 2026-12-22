@@ -23,11 +23,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,14 +39,22 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,11 +78,13 @@ fun ScoreLibraryScreen(
     state: ScoreLibraryUiState,
     onBack: () -> Unit,
     onImportUri: (Uri) -> Unit,
+    onImportGoogleDriveLink: (String) -> Unit,
     onOpenScore: (String) -> Unit,
     onDeleteImported: (String) -> Unit,
     onDismissMessages: () -> Unit
 ) {
-    // Use */* so Amazon Fire / Android file pickers always allow selecting .musicxml, .xml, and .mxl
+    // Use */* so Amazon Fire / Android file pickers (including Google Drive app if installed)
+    // always allow selecting .musicxml, .xml, and .mxl files.
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -79,6 +92,8 @@ fun ScoreLibraryScreen(
             onImportUri(uri)
         }
     }
+
+    var showGoogleDriveDialog by remember { mutableStateOf(false) }
 
     val builtInEntries = state.entries.filter { it.isBuiltIn }
     val importedEntries = state.entries.filter { !it.isBuiltIn }
@@ -123,7 +138,7 @@ fun ScoreLibraryScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Import MusicXML CTA
+                // Import from local storage / Android DocumentsProvider (includes Google Drive app if installed)
                 Button(
                     onClick = { filePicker.launch(arrayOf("*/*")) },
                     enabled = !state.isImporting,
@@ -134,7 +149,7 @@ fun ScoreLibraryScreen(
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(52.dp)
                 ) {
                     if (state.isImporting) {
                         CircularProgressIndicator(
@@ -151,11 +166,36 @@ fun ScoreLibraryScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Importer une partition MusicXML (.musicxml / .mxl)",
+                            text = "Importer un fichier (.musicxml / .mxl)",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Import directly from a Google Drive share link (works 100% on Amazon Fire tablets too!)
+                OutlinedButton(
+                    onClick = { showGoogleDriveDialog = true },
+                    enabled = !state.isImporting,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDownload,
+                        contentDescription = null,
+                        tint = Color(0xFF1D4ED8)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Importer depuis Google Drive (lien) ☁️",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp,
+                        color = Color(0xFF1D4ED8)
+                    )
                 }
 
                 // Import feedback banners
@@ -255,7 +295,7 @@ fun ScoreLibraryScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Exporte un morceau simple depuis MuseScore ou Flat.io au format MusicXML (.musicxml, .xml ou .mxl), copie-le sur ta tablette puis clique sur le bouton vert ci-dessus.",
+                                text = "Exporte un morceau simple depuis MuseScore ou Flat.io en MusicXML (.musicxml, .xml ou .mxl), puis importe-le depuis la tablette ou via un lien Google Drive !",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = SlateMuted
                             )
@@ -276,6 +316,82 @@ fun ScoreLibraryScreen(
             }
         }
     }
+
+    if (showGoogleDriveDialog) {
+        GoogleDriveImportDialog(
+            onDismiss = { showGoogleDriveDialog = false },
+            onConfirm = { link ->
+                showGoogleDriveDialog = false
+                onImportGoogleDriveLink(link)
+            }
+        )
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun GoogleDriveImportDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    var linkText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "☁️ Importer depuis Google Drive",
+                fontWeight = FontWeight.ExtraBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Dans Google Drive, cliquez sur Partager → « Tous les utilisateurs disposant du lien » (Lecteur), puis collez le lien du fichier .musicxml, .xml ou .mxl ci-dessous :",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SlateMuted
+                )
+                OutlinedTextField(
+                    value = linkText,
+                    onValueChange = { linkText = it },
+                    placeholder = { Text("https://drive.google.com/file/d/...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(
+                    onClick = {
+                        val pasted = clipboard.getText()?.text
+                        if (!pasted.isNullOrBlank()) {
+                            linkText = pasted.trim()
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Coller depuis le presse-papiers", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(linkText) },
+                enabled = linkText.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = PineGreen)
+            ) {
+                Text("Importer", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annuler")
+            }
+        }
+    )
 }
 
 @Composable
