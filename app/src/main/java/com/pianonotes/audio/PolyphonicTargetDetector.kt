@@ -27,7 +27,8 @@ class PolyphonicTargetDetector(
     private val sampleRate: Int = 44100,
     private val windowSize: Int = 4096,
     private val requiredStableFrames: Int = 3,
-    private val refractoryMs: Long = 120L
+    private val refractoryMs: Long = 120L,
+    private val allowFastRetrigger: Boolean = false
 ) {
     private val hannWindow = FloatArray(windowSize) { i ->
         (0.5 * (1.0 - cos(2.0 * PI * i / (windowSize - 1)))).toFloat()
@@ -41,6 +42,8 @@ class PolyphonicTargetDetector(
     private var baselineEnergy: Float = 0f
     private var baselineFundamental: Float = 0f
     private var baselineSamplesCollected: Int = 0
+    private var minEnergySinceArm: Float = Float.MAX_VALUE
+    private var minFundamentalSinceArm: Float = Float.MAX_VALUE
     private var stableHitFrames: Int = 0
 
     fun reset() {
@@ -50,6 +53,8 @@ class PolyphonicTargetDetector(
         baselineEnergy = 0f
         baselineFundamental = 0f
         baselineSamplesCollected = 0
+        minEnergySinceArm = Float.MAX_VALUE
+        minFundamentalSinceArm = Float.MAX_VALUE
         stableHitFrames = 0
     }
 
@@ -59,10 +64,17 @@ class PolyphonicTargetDetector(
     fun onTargetChanged(targetMidi: Int, previousNoteMidi: Int?, nowMs: Long) {
         currentTargetMidi = targetMidi
         previousMidi = previousNoteMidi
-        refractoryUntilMs = nowMs + refractoryMs
+        val effectiveRefractory = if (allowFastRetrigger && previousNoteMidi == targetMidi) {
+            maxOf(refractoryMs, 85L)
+        } else {
+            refractoryMs
+        }
+        refractoryUntilMs = nowMs + effectiveRefractory
         baselineEnergy = 0f
         baselineFundamental = 0f
         baselineSamplesCollected = 0
+        minEnergySinceArm = Float.MAX_VALUE
+        minFundamentalSinceArm = Float.MAX_VALUE
         stableHitFrames = 0
     }
 
@@ -101,10 +113,17 @@ class PolyphonicTargetDetector(
         val m4 = goertzelMagnitude(targetFreq * 4f)
         val targetScore = combineHarmonics(targetFreq, m1, m2, m3, m4)
 
+        val isRepeatedSameNote = allowFastRetrigger && previousMidi == targetMidi
+        val minBaselineSamples = if (allowFastRetrigger && !isRepeatedSameNote) 1 else 2
+
         // Capture initial baseline while previous note may still be ringing
-        if (nowMs < refractoryUntilMs || baselineSamplesCollected < 2) {
+        if (nowMs < refractoryUntilMs || baselineSamplesCollected < minBaselineSamples) {
             baselineEnergy = if (baselineSamplesCollected == 0) targetScore else maxOf(baselineEnergy, targetScore)
             baselineFundamental = if (baselineSamplesCollected == 0) m1 else maxOf(baselineFundamental, m1)
+            if (isRepeatedSameNote) {
+                minEnergySinceArm = minOf(minEnergySinceArm, targetScore)
+                minFundamentalSinceArm = minOf(minFundamentalSinceArm, m1)
+            }
             baselineSamplesCollected++
             stableHitFrames = 0
             return null
@@ -116,6 +135,10 @@ class PolyphonicTargetDetector(
         }
         if (m1 < baselineFundamental) {
             baselineFundamental = baselineFundamental * 0.85f + m1 * 0.15f
+        }
+        if (isRepeatedSameNote) {
+            if (targetScore < minEnergySinceArm) minEnergySinceArm = targetScore
+            if (m1 < minFundamentalSinceArm) minFundamentalSinceArm = m1
         }
 
         if (rms < rmsThreshold * 0.90f) {
@@ -142,7 +165,16 @@ class PolyphonicTargetDetector(
         val prevIsAdjacentLowSemitone = previousMidi != null &&
             kotlin.math.abs(targetMidi - previousMidi!!) == 1 &&
             targetFreq < 190f
-        if (!prevIsAdjacentLowSemitone && m1 < baselineFundamental * 2.0f + 0.006f) {
+        if (isRepeatedSameNote) {
+            // Fast repeated key detection (e.g. Do4 -> Do4 -> Do4): require a real dip followed by a fresh hammer re-attack
+            val dippedM1 = minFundamentalSinceArm < baselineFundamental * 0.85f
+            val reattackedM1 = dippedM1 && m1 >= minFundamentalSinceArm * 1.35f + 0.005f
+            val clearedBaselineM1 = m1 >= baselineFundamental * 2.0f + 0.006f
+            if (!reattackedM1 && !clearedBaselineM1) {
+                stableHitFrames = 0
+                return null
+            }
+        } else if (!prevIsAdjacentLowSemitone && m1 < baselineFundamental * 2.0f + 0.006f) {
             stableHitFrames = 0
             return null
         }
@@ -181,10 +213,20 @@ class PolyphonicTargetDetector(
             stableHitFrames = 0
             return null
         }
-        val requiredAboveBaseline = maxOf(baselineEnergy * 2.2f + 0.006f, minTargetScore)
-        if (targetScore < requiredAboveBaseline) {
-            stableHitFrames = 0
-            return null
+        if (isRepeatedSameNote) {
+            val dippedEnergy = minEnergySinceArm < baselineEnergy * 0.85f
+            val reattackedEnergy = dippedEnergy && targetScore >= minEnergySinceArm * 1.45f + 0.006f
+            val clearedBaseline = targetScore >= maxOf(baselineEnergy * 2.2f + 0.006f, minTargetScore)
+            if (!reattackedEnergy && !clearedBaseline) {
+                stableHitFrames = 0
+                return null
+            }
+        } else {
+            val requiredAboveBaseline = maxOf(baselineEnergy * 2.2f + 0.006f, minTargetScore)
+            if (targetScore < requiredAboveBaseline) {
+                stableHitFrames = 0
+                return null
+            }
         }
 
         // 4. Out-of-lobe sideband check (>= 22 Hz away from each harmonic) to reject broadband noise

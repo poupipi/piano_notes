@@ -2,7 +2,9 @@ package com.pianonotes
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -39,15 +41,63 @@ import com.pianonotes.ui.screens.CalibrationScreen
 import com.pianonotes.ui.screens.GameScreen
 import com.pianonotes.ui.screens.HomeScreen
 import com.pianonotes.ui.screens.ResultScreen
+import com.pianonotes.ui.screens.ScoreLibraryScreen
+import com.pianonotes.ui.screens.ScorePlayScreen
 import com.pianonotes.ui.screens.TreeScreen
 import com.pianonotes.ui.theme.PianoNotesTheme
 
+private sealed interface IncomingScoreImport {
+    data class FromUri(val uri: Uri) : IncomingScoreImport
+    data class FromLink(val link: String) : IncomingScoreImport
+}
+
 class MainActivity : ComponentActivity() {
+
+    private var pendingIncomingImport by mutableStateOf<IncomingScoreImport?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         setContent {
             PianoNotesTheme {
-                PianoNotesApp()
+                PianoNotesApp(
+                    incomingImport = pendingIncomingImport,
+                    onConsumeIncomingImport = { pendingIncomingImport = null }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { uri ->
+                    pendingIncomingImport = IncomingScoreImport.FromUri(uri)
+                }
+            }
+
+            Intent.ACTION_SEND -> {
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (streamUri != null) {
+                    pendingIncomingImport = IncomingScoreImport.FromUri(streamUri)
+                } else {
+                    val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    if (!sharedText.isNullOrBlank()) {
+                        pendingIncomingImport = IncomingScoreImport.FromLink(sharedText)
+                    }
+                }
             }
         }
     }
@@ -55,11 +105,16 @@ class MainActivity : ComponentActivity() {
 
 private sealed interface PendingMicAction {
     data class StartMode(val mode: GameMode, val difficulty: DifficultyLevel) : PendingMicAction
+    data class StartScore(val scoreId: String) : PendingMicAction
     data object OpenCalibration : PendingMicAction
 }
 
 @Composable
-private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
+private fun PianoNotesApp(
+    incomingImport: IncomingScoreImport?,
+    onConsumeIncomingImport: () -> Unit,
+    viewModel: PianoNotesViewModel = viewModel()
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -67,17 +122,44 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
     val calibrationState by viewModel.calibrationState.collectAsStateWithLifecycle()
+    val scoreLibraryState by viewModel.scoreLibraryState.collectAsStateWithLifecycle()
+    val scorePlayState by viewModel.scorePlayState.collectAsStateWithLifecycle()
 
     var pendingAction by remember { mutableStateOf<PendingMicAction?>(null) }
     var showPermissionDeniedDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
 
-    // Pause audio capture automatically when the app goes to background
+    // Automatically open ScoreLibrary and import when user shares a Drive link or MusicXML file into the app
+    LaunchedEffect(incomingImport) {
+        when (incomingImport) {
+            is IncomingScoreImport.FromUri -> {
+                viewModel.openScoreLibrary()
+                viewModel.importMusicXml(incomingImport.uri)
+                onConsumeIncomingImport()
+            }
+
+            is IncomingScoreImport.FromLink -> {
+                viewModel.openScoreLibrary()
+                viewModel.importMusicXmlFromGoogleDrive(incomingImport.link)
+                onConsumeIncomingImport()
+            }
+
+            null -> Unit
+        }
+    }
+
+    // Pause audio capture automatically when the app goes to background (NOT on screen rotation!)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                if (viewModel.screen.value is AppScreen.Game || viewModel.screen.value is AppScreen.Calibration) {
-                    viewModel.returnHome()
+                val isConfigChange = (context as? android.app.Activity)?.isChangingConfigurations == true
+                if (!isConfigChange) {
+                    when (viewModel.screen.value) {
+                        is AppScreen.Game,
+                        is AppScreen.Calibration -> viewModel.returnHome()
+                        is AppScreen.ScorePlay -> viewModel.returnToScoreLibrary()
+                        else -> Unit
+                    }
                 }
             }
         }
@@ -100,6 +182,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
         if (granted && action != null) {
             when (action) {
                 is PendingMicAction.StartMode -> viewModel.startGame(action.mode, action.difficulty)
+                is PendingMicAction.StartScore -> viewModel.startScorePiece(action.scoreId)
                 PendingMicAction.OpenCalibration -> viewModel.openCalibration()
             }
         } else if (!granted) {
@@ -115,6 +198,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
         if (granted) {
             when (action) {
                 is PendingMicAction.StartMode -> viewModel.startGame(action.mode, action.difficulty)
+                is PendingMicAction.StartScore -> viewModel.startScorePiece(action.scoreId)
                 PendingMicAction.OpenCalibration -> viewModel.openCalibration()
             }
         } else {
@@ -124,7 +208,11 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
     }
 
     BackHandler(enabled = screen !is AppScreen.Home) {
-        viewModel.returnHome()
+        if (screen is AppScreen.ScorePlay) {
+            viewModel.returnToScoreLibrary()
+        } else {
+            viewModel.returnHome()
+        }
     }
 
     when (val current = screen) {
@@ -134,6 +222,7 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             onSelectMode = { mode ->
                 runWithMicPermission(PendingMicAction.StartMode(mode, settings.selectedDifficulty))
             },
+            onOpenScoreLibrary = viewModel::openScoreLibrary,
             onOpenChristmasTree = viewModel::openChristmasTree,
             onOpenCalibration = { runWithMicPermission(PendingMicAction.OpenCalibration) },
             onOpenSettings = { showSettingsDialog = true }
@@ -171,6 +260,30 @@ private fun PianoNotesApp(viewModel: PianoNotesViewModel = viewModel()) {
             settings = settings,
             onResetTree = viewModel::resetTreeManually,
             onBack = viewModel::returnHome
+        )
+
+        AppScreen.ScoreLibrary -> ScoreLibraryScreen(
+            state = scoreLibraryState,
+            onBack = viewModel::returnHome,
+            onImportUri = viewModel::importMusicXml,
+            onImportGoogleDriveLink = viewModel::importMusicXmlFromGoogleDrive,
+            onOpenScore = { scoreId ->
+                runWithMicPermission(PendingMicAction.StartScore(scoreId))
+            },
+            onDeleteImported = viewModel::deleteImportedScore,
+            onDismissMessages = viewModel::dismissScoreLibraryMessages
+        )
+
+        AppScreen.ScorePlay -> ScorePlayScreen(
+            state = scorePlayState,
+            micLevelFlow = viewModel.scoreMicLevel,
+            settings = settings,
+            onBack = viewModel::returnToScoreLibrary,
+            onOpenSettings = { showSettingsDialog = true },
+            onRestart = viewModel::restartCurrentScore,
+            onMeasuresPerPageChange = viewModel::setScoreMeasuresPerPage,
+            onPlayModeChange = viewModel::setScorePlayMode,
+            onJumpPage = viewModel::jumpToScorePage
         )
     }
 

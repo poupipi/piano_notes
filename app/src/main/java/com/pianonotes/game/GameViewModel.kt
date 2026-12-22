@@ -1,12 +1,16 @@
 package com.pianonotes.game
 
 import android.app.Application
+import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pianonotes.audio.FastScoreDetector
+import com.pianonotes.audio.FastScoreOutcome
 import com.pianonotes.audio.MicrophoneEngine
 import com.pianonotes.audio.NoteStabilizer
 import com.pianonotes.audio.PolyphonicTargetDetector
+import com.pianonotes.audio.ScoreTargetSpec
 import com.pianonotes.audio.TwoHandChordDetector
 import com.pianonotes.data.PreferencesStore
 import com.pianonotes.data.UserSettings
@@ -18,9 +22,16 @@ import com.pianonotes.model.GameMode
 import com.pianonotes.model.NoteCatalog
 import com.pianonotes.model.NoteNotationSystem
 import com.pianonotes.model.ScoreCalculator
+import com.pianonotes.model.ScoreLibraryEntry
+import com.pianonotes.model.ScorePiece
+import com.pianonotes.model.ScorePlayMode
+import com.pianonotes.model.ScoreStep
 import com.pianonotes.model.SessionSummary
 import com.pianonotes.model.StaffNote
+import com.pianonotes.score.ScoreRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,9 +39,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface AppScreen {
     data object Home : AppScreen
@@ -38,6 +51,8 @@ sealed interface AppScreen {
     data class Result(val summary: SessionSummary) : AppScreen
     data object Calibration : AppScreen
     data object Tree : AppScreen
+    data object ScoreLibrary : AppScreen
+    data object ScorePlay : AppScreen
 }
 
 sealed interface PlayFeedback {
@@ -97,15 +112,58 @@ data class CalibrationUiState(
     val audioError: String? = null
 )
 
+data class ScoreLibraryUiState(
+    val entries: List<ScoreLibraryEntry> = emptyList(),
+    val importError: String? = null,
+    val importNotice: String? = null,
+    val isImporting: Boolean = false
+)
+
+sealed interface ScorePlayFeedback {
+    data object Listening : ScorePlayFeedback
+    data class GentleHint(val playedLabel: String, val hintDirection: HintDirection) : ScorePlayFeedback
+}
+
+data class ScorePlayUiState(
+    val piece: ScorePiece? = null,
+    val currentPlayableIndex: Int = 0,
+    val measuresPerPage: Int = 2,
+    val playMode: ScorePlayMode = ScorePlayMode.TOLERANT,
+    val leftHandMatched: Boolean = false,
+    val rightHandMatched: Boolean = false,
+    val missedPlayableIndices: Set<Int> = emptySet(),
+    val wrongAttempts: Int = 0,
+    val completed: Boolean = false,
+    val elapsedMs: Long = 0L,
+    val feedback: ScorePlayFeedback = ScorePlayFeedback.Listening,
+    val audioError: String? = null
+) {
+    val activeStep: ScoreStep?
+        get() = piece?.playableSteps?.getOrNull(currentPlayableIndex)
+
+    val activeMeasureIndex: Int
+        get() = activeStep?.measureIndex ?: (piece?.measures?.lastIndex?.coerceAtLeast(0) ?: 0)
+
+    val pageStartMeasureIndex: Int
+        get() {
+            val mpp = measuresPerPage.coerceIn(2, 4)
+            return (activeMeasureIndex / mpp) * mpp
+        }
+}
+
 class PianoNotesViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferencesStore = PreferencesStore(application.applicationContext)
+    private val scoreRepository = ScoreRepository(application.applicationContext)
     private val microphoneEngine = MicrophoneEngine()
     private val noteGenerator = NoteGenerator()
     private val twoHandGenerator = TwoHandNoteGenerator()
     private val stabilizer = NoteStabilizer()
     private val polyphonicDetector = PolyphonicTargetDetector(refractoryMs = 120L)
     private val twoHandDetector = TwoHandChordDetector()
+
+    // Dedicated ultra-low-latency sheet-music follower (2048-sample Goertzel + 0-YIN + +1 look-ahead)
+    private val fastScoreDetector = FastScoreDetector()
 
     private val _screen = MutableStateFlow<AppScreen>(AppScreen.Home)
     val screen: StateFlow<AppScreen> = _screen.asStateFlow()
@@ -119,6 +177,16 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
     private val _calibrationState = MutableStateFlow(CalibrationUiState())
     val calibrationState: StateFlow<CalibrationUiState> = _calibrationState.asStateFlow()
 
+    private val _scoreLibraryState = MutableStateFlow(ScoreLibraryUiState())
+    val scoreLibraryState: StateFlow<ScoreLibraryUiState> = _scoreLibraryState.asStateFlow()
+
+    private val _scorePlayState = MutableStateFlow(ScorePlayUiState())
+    val scorePlayState: StateFlow<ScorePlayUiState> = _scorePlayState.asStateFlow()
+
+    // Separate throttled flow for the bottom mic meter so ScoreGrandStaff NEVER redraws on mic level changes
+    private val _scoreMicLevel = MutableStateFlow(0f)
+    val scoreMicLevel: StateFlow<Float> = _scoreMicLevel.asStateFlow()
+
     private val _hapticEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
     val hapticEvents: SharedFlow<Boolean> = _hapticEvents.asSharedFlow()
 
@@ -128,6 +196,10 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
 
     private var sessionStartMs: Long = 0L
     private var noteShownAtMs: Long = 0L
+    private var lastScoreTrebleMidi: Int? = null
+    private var prevScoreTrebleMidi: Int? = null
+    private var lastScoreBassMidi: Int? = null
+    private var lastScoreWrongMidi: Int? = null
     private var hadWrongAttemptOnCurrentNote: Boolean = false
     private val reactionTimesMs = mutableListOf<Long>()
 
@@ -747,6 +819,444 @@ class PianoNotesViewModel(application: Application) : AndroidViewModel(applicati
                         )
                     }
                 }
+        }
+    }
+
+    // =========================================================================
+    // Sheet Music Library & Step-by-Step Score Playback
+    // =========================================================================
+
+    fun openScoreLibrary() {
+        stopAudioAndTimers()
+        _screen.value = AppScreen.ScoreLibrary
+        refreshScoreLibrary()
+    }
+
+    fun returnToScoreLibrary() {
+        stopAudioAndTimers()
+        _screen.value = AppScreen.ScoreLibrary
+        refreshScoreLibrary()
+    }
+
+    private fun refreshScoreLibrary() {
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                scoreRepository.loadLibraryEntries()
+            }
+            _scoreLibraryState.update { it.copy(entries = entries) }
+        }
+    }
+
+    fun importMusicXml(uri: Uri) {
+        _scoreLibraryState.update { it.copy(isImporting = true, importError = null, importNotice = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                scoreRepository.importFromUri(uri)
+            }
+            val entries = withContext(Dispatchers.IO) {
+                scoreRepository.loadLibraryEntries()
+            }
+            result.fold(
+                onSuccess = { piece ->
+                    val warningSuffix = piece.importWarnings.firstOrNull()?.let { " ($it)" } ?: ""
+                    _scoreLibraryState.update {
+                        it.copy(
+                            entries = entries,
+                            isImporting = false,
+                            importError = null,
+                            importNotice = "« ${piece.title} » importée (${piece.totalMeasures} mesures)$warningSuffix"
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _scoreLibraryState.update {
+                        it.copy(
+                            entries = entries,
+                            isImporting = false,
+                            importError = err.message ?: "Impossible d'importer ce fichier MusicXML.",
+                            importNotice = null
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun importMusicXmlFromGoogleDrive(rawLink: String) {
+        _scoreLibraryState.update { it.copy(isImporting = true, importError = null, importNotice = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                scoreRepository.importFromGoogleDriveLink(rawLink)
+            }
+            val entries = withContext(Dispatchers.IO) {
+                scoreRepository.loadLibraryEntries()
+            }
+            result.fold(
+                onSuccess = { piece ->
+                    val warningSuffix = piece.importWarnings.firstOrNull()?.let { " ($it)" } ?: ""
+                    _scoreLibraryState.update {
+                        it.copy(
+                            entries = entries,
+                            isImporting = false,
+                            importError = null,
+                            importNotice = "« ${piece.title} » téléchargée depuis Google Drive (${piece.totalMeasures} mesures)$warningSuffix"
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _scoreLibraryState.update {
+                        it.copy(
+                            entries = entries,
+                            isImporting = false,
+                            importError = err.message ?: "Impossible de télécharger la partition depuis Google Drive.",
+                            importNotice = null
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun deleteImportedScore(id: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                scoreRepository.deleteImportedScore(id)
+            }
+            val entries = withContext(Dispatchers.IO) {
+                scoreRepository.loadLibraryEntries()
+            }
+            _scoreLibraryState.update {
+                it.copy(entries = entries, importNotice = "Partition supprimée.", importError = null)
+            }
+        }
+    }
+
+    fun dismissScoreLibraryMessages() {
+        _scoreLibraryState.update { it.copy(importError = null, importNotice = null) }
+    }
+
+    private val scoreDetectorLock = Any()
+
+    fun startScorePiece(
+        scoreId: String,
+        initialMeasuresPerPage: Int = 2,
+        playMode: ScorePlayMode = _scorePlayState.value.playMode
+    ) {
+        stopAudioAndTimers()
+        viewModelScope.launch {
+            val piece = withContext(Dispatchers.IO) {
+                scoreRepository.getScoreById(scoreId)
+            } ?: run {
+                _scoreLibraryState.update { it.copy(importError = "Partition introuvable.") }
+                return@launch
+            }
+            if (piece.totalPlayableSteps == 0) {
+                _scoreLibraryState.update { it.copy(importError = "Cette partition ne contient aucune note jouable.") }
+                return@launch
+            }
+
+            val now = SystemClock.elapsedRealtime()
+            sessionStartMs = now
+            noteShownAtMs = now
+            _scoreMicLevel.value = 0f
+
+            synchronized(scoreDetectorLock) {
+                fastScoreDetector.reset()
+                lastScoreTrebleMidi = null
+                prevScoreTrebleMidi = null
+                lastScoreBassMidi = null
+                lastScoreWrongMidi = null
+                armFastScoreDetectorLocked(piece, index = 0, nowMs = now)
+            }
+
+            _scorePlayState.value = ScorePlayUiState(
+                piece = piece,
+                currentPlayableIndex = 0,
+                measuresPerPage = initialMeasuresPerPage.coerceIn(2, 4),
+                playMode = playMode,
+                leftHandMatched = false,
+                rightHandMatched = false,
+                missedPlayableIndices = emptySet(),
+                wrongAttempts = 0,
+                completed = false,
+                elapsedMs = 0L,
+                feedback = ScorePlayFeedback.Listening,
+                audioError = null
+            )
+            _screen.value = AppScreen.ScorePlay
+            startScoreAudio()
+        }
+    }
+
+    fun restartCurrentScore() {
+        val current = _scorePlayState.value
+        val piece = current.piece ?: return
+        startScorePiece(piece.id, current.measuresPerPage, current.playMode)
+    }
+
+    fun setScoreMeasuresPerPage(count: Int) {
+        val clamped = count.coerceIn(2, 4)
+        _scorePlayState.update { it.copy(measuresPerPage = clamped) }
+    }
+
+    fun setScorePlayMode(mode: ScorePlayMode) {
+        _scorePlayState.update { state ->
+            state.copy(
+                playMode = mode,
+                feedback = if (mode == ScorePlayMode.TOLERANT) ScorePlayFeedback.Listening else state.feedback
+            )
+        }
+    }
+
+    fun jumpToScorePage(deltaPages: Int) {
+        val state = _scorePlayState.value
+        val piece = state.piece ?: return
+        val mpp = state.measuresPerPage.coerceIn(2, 4)
+        val totalPages = ((piece.totalMeasures + mpp - 1) / mpp).coerceAtLeast(1)
+        val currentPage = state.pageStartMeasureIndex / mpp
+        val targetPage = (currentPage + deltaPages).coerceIn(0, totalPages - 1)
+        val targetMeasureStart = targetPage * mpp
+        val targetStep = piece.playableSteps.firstOrNull { it.measureIndex >= targetMeasureStart }
+            ?: piece.playableSteps.lastOrNull()
+            ?: return
+        val targetIndex = targetStep.playableIndex ?: return
+
+        val now = SystemClock.elapsedRealtime()
+        synchronized(scoreDetectorLock) {
+            fastScoreDetector.reset()
+            lastScoreTrebleMidi = null
+            prevScoreTrebleMidi = null
+            lastScoreBassMidi = null
+            lastScoreWrongMidi = null
+            armFastScoreDetectorLocked(piece, index = targetIndex, nowMs = now)
+        }
+
+        val wasCompleted = state.completed
+        _scorePlayState.update {
+            it.copy(
+                currentPlayableIndex = targetIndex,
+                leftHandMatched = false,
+                rightHandMatched = false,
+                // Clear missed red marks from the target page onward so the child can replay cleanly
+                missedPlayableIndices = it.missedPlayableIndices.filter { idx -> idx < targetIndex }.toSet(),
+                completed = false,
+                feedback = ScorePlayFeedback.Listening
+            )
+        }
+        if (wasCompleted) {
+            startScoreAudio()
+        }
+    }
+
+    private fun armFastScoreDetectorLocked(piece: ScorePiece, index: Int, nowMs: Long) {
+        val steps = piece.playableSteps
+        val currentStep = steps.getOrNull(index) ?: return
+        val nextStep = steps.getOrNull(index + 1)
+        val currentSpec = ScoreTargetSpec(
+            leftMidi = currentStep.bassAttackNote?.midiNumber,
+            rightMidi = currentStep.trebleAttackNote?.midiNumber
+        )
+        val nextSpec = nextStep?.let {
+            ScoreTargetSpec(
+                leftMidi = it.bassAttackNote?.midiNumber,
+                rightMidi = it.trebleAttackNote?.midiNumber
+            )
+        }
+        val ringing = buildSet {
+            lastScoreTrebleMidi?.let { add(it) }
+            prevScoreTrebleMidi?.let { add(it) }
+            lastScoreBassMidi?.let { add(it) }
+            lastScoreWrongMidi?.let { add(it) }
+        }
+        fastScoreDetector.armStep(
+            current = currentSpec,
+            next = nextSpec,
+            recentlyRingingMidis = ringing,
+            nowMs = nowMs
+        )
+    }
+
+    private fun recordPlayedStepLocked(step: ScoreStep) {
+        step.trebleAttackNote?.let {
+            prevScoreTrebleMidi = lastScoreTrebleMidi
+            lastScoreTrebleMidi = it.midiNumber
+        }
+        step.bassAttackNote?.let {
+            lastScoreBassMidi = it.midiNumber
+        }
+        lastScoreWrongMidi = null
+    }
+
+    private fun startScoreAudio() {
+        audioJob?.cancel()
+        audioJob = viewModelScope.launch(Dispatchers.Default) {
+            var lastMicUiUpdateMs = 0L
+            // Zero-YIN raw PCM stream: frees ~70% audio CPU on tablet so fast eighth notes keep full 86 Hz rate!
+            microphoneEngine.rawAudioFrames()
+                .buffer(capacity = 2, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+                .catch { err ->
+                    _scorePlayState.update {
+                        it.copy(audioError = err.message ?: "Erreur microphone")
+                    }
+                }
+                .collect { raw ->
+                    val now = SystemClock.elapsedRealtime()
+
+                    // Throttle mic meter updates (~13 Hz) in its own StateFlow so ScoreGrandStaff never redraws
+                    val normalizedLevel = (raw.rms2048 / 0.15f).coerceIn(0f, 1f)
+                    if (now - lastMicUiUpdateMs >= 75L &&
+                        kotlin.math.abs(normalizedLevel - _scoreMicLevel.value) >= 0.03f
+                    ) {
+                        _scoreMicLevel.value = normalizedLevel
+                        lastMicUiUpdateMs = now
+                    }
+
+                    val currentState = _scorePlayState.value
+                    if (currentState.completed) return@collect
+                    val piece = currentState.piece ?: return@collect
+                    val activeStep = currentState.activeStep ?: return@collect
+
+                    val threshold = _settings.value.micSensitivityRms
+                    val result = synchronized(scoreDetectorLock) {
+                        fastScoreDetector.processBuffer(
+                            samples4096 = raw.samples4096,
+                            rms2048 = raw.rms2048,
+                            nowMs = now,
+                            rmsThreshold = threshold,
+                            playMode = currentState.playMode,
+                            validMidiRange = piece.midiRange
+                        )
+                    }
+
+                    when (result.outcome) {
+                        FastScoreOutcome.CURRENT_CONFIRMED -> {
+                            advanceScoreStep(nowMs = now, stepDelta = 1, markCurrentRed = false, wrongMidi = null)
+                        }
+
+                        FastScoreOutcome.LOOKAHEAD_CONFIRMED -> {
+                            // Tolerant mode: child played next note cleanly -> mark skipped note RED and advance +2!
+                            advanceScoreStep(nowMs = now, stepDelta = 2, markCurrentRed = true, wrongMidi = null)
+                        }
+
+                        FastScoreOutcome.WRONG_NOTE_ADVANCE -> {
+                            // Tolerant mode: child struck a wrong key -> mark current note RED and advance +1!
+                            advanceScoreStep(
+                                nowMs = now,
+                                stepDelta = 1,
+                                markCurrentRed = true,
+                                wrongMidi = result.wrongDetectedNote?.midiNumber
+                            )
+                        }
+
+                        FastScoreOutcome.NONE -> {
+                            if (result.leftMatched != currentState.leftHandMatched ||
+                                result.rightMatched != currentState.rightHandMatched
+                            ) {
+                                _scorePlayState.update {
+                                    it.copy(
+                                        leftHandMatched = result.leftMatched,
+                                        rightHandMatched = result.rightMatched
+                                    )
+                                }
+                            }
+                            result.wrongDetectedNote?.let { wrong ->
+                                val targets = listOfNotNull(activeStep.bassAttackNote, activeStep.trebleAttackNote)
+                                handleScoreGentleWrong(wrong, targets)
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun advanceScoreStep(
+        nowMs: Long,
+        stepDelta: Int,
+        markCurrentRed: Boolean,
+        wrongMidi: Int?
+    ) {
+        val state = _scorePlayState.value
+        val piece = state.piece ?: return
+        val currentIdx = state.currentPlayableIndex
+        val currentStep = piece.playableSteps.getOrNull(currentIdx) ?: return
+
+        val updatedMissed = if (markCurrentRed) {
+            state.missedPlayableIndices + currentIdx
+        } else {
+            state.missedPlayableIndices
+        }
+        val updatedWrongAttempts = if (wrongMidi != null) state.wrongAttempts + 1 else state.wrongAttempts
+        val nextIndex = currentIdx + stepDelta
+
+        synchronized(scoreDetectorLock) {
+            when {
+                wrongMidi != null -> {
+                    // Add wrong key to ringing set so holding it down never cascades onto the next step!
+                    lastScoreWrongMidi = wrongMidi
+                }
+                stepDelta == 2 -> {
+                    piece.playableSteps.getOrNull(currentIdx + 1)?.let { recordPlayedStepLocked(it) }
+                }
+                else -> {
+                    recordPlayedStepLocked(currentStep)
+                }
+            }
+            if (nextIndex < piece.totalPlayableSteps) {
+                armFastScoreDetectorLocked(piece, index = nextIndex, nowMs = nowMs)
+            }
+        }
+
+        if (nextIndex >= piece.totalPlayableSteps) {
+            val totalElapsed = (nowMs - sessionStartMs).coerceAtLeast(1000L)
+            if (_settings.value.hapticFeedbackEnabled) {
+                _hapticEvents.tryEmit(true)
+            }
+            _scorePlayState.update {
+                it.copy(
+                    currentPlayableIndex = piece.totalPlayableSteps,
+                    leftHandMatched = false,
+                    rightHandMatched = false,
+                    missedPlayableIndices = updatedMissed,
+                    wrongAttempts = updatedWrongAttempts,
+                    completed = true,
+                    elapsedMs = totalElapsed,
+                    feedback = ScorePlayFeedback.Listening
+                )
+            }
+            stopAudioAndTimers()
+            return
+        }
+
+        _scorePlayState.update {
+            it.copy(
+                currentPlayableIndex = nextIndex,
+                leftHandMatched = false,
+                rightHandMatched = false,
+                missedPlayableIndices = updatedMissed,
+                wrongAttempts = updatedWrongAttempts,
+                feedback = ScorePlayFeedback.Listening
+            )
+        }
+    }
+
+    private fun handleScoreGentleWrong(detected: DetectedNote, targets: List<StaffNote>) {
+        val nearestTarget = targets.minByOrNull { kotlin.math.abs(it.midiNumber - detected.midiNumber) }
+            ?: return
+        val direction = if (detected.midiNumber < nearestTarget.midiNumber) {
+            HintDirection.HIGHER
+        } else {
+            HintDirection.LOWER
+        }
+        val playedLabel = detected.fullLabel(_settings.value.notationSystem)
+        _scorePlayState.update { state ->
+            state.copy(
+                wrongAttempts = state.wrongAttempts + 1,
+                missedPlayableIndices = state.missedPlayableIndices + state.currentPlayableIndex,
+                feedback = ScorePlayFeedback.GentleHint(
+                    playedLabel = playedLabel,
+                    hintDirection = direction
+                )
+            )
         }
     }
 

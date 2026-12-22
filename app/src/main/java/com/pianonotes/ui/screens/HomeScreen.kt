@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Piano
 import androidx.compose.material.icons.rounded.School
@@ -69,6 +70,7 @@ fun HomeScreen(
     settings: UserSettings,
     onSelectDifficulty: (DifficultyLevel) -> Unit,
     onSelectMode: (GameMode) -> Unit,
+    onOpenScoreLibrary: () -> Unit,
     onOpenChristmasTree: () -> Unit,
     onOpenCalibration: () -> Unit,
     onOpenSettings: () -> Unit
@@ -276,6 +278,18 @@ fun HomeScreen(
                     iconTint = Color(0xFF1D4ED8),
                     iconBg = Color(0xFFDBEAFE),
                     onClick = { onSelectMode(GameMode.TWO_HANDS) }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                ModeCard(
+                    title = "Mes partitions 🎼",
+                    subtitle = "Joue de vraies partitions (MusicXML) sur 2–3 mesures",
+                    bestScore = 0,
+                    icon = Icons.Rounded.LibraryMusic,
+                    iconTint = Color(0xFF7C3AED),
+                    iconBg = Color(0xFFEDE9FE),
+                    onClick = onOpenScoreLibrary
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))

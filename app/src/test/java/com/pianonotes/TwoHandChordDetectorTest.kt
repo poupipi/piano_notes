@@ -118,6 +118,56 @@ class TwoHandChordDetectorTest {
     }
 
     @Test
+    fun confirmsExactOctaveInSheetMusicWhileRejectingBassAlone() {
+        val detector = TwoHandChordDetector(sampleRate = sampleRate)
+        var nowMs = 1000L
+        val silence = FloatArray(windowSize)
+
+        // Target: Do3 (48) + Do4 (60) — common in child sheet music scores (e.g. Au clair de la lune)
+        detector.onTargetPairChanged(
+            leftMidi = 48,
+            rightMidi = 60,
+            previousLeftMidi = null,
+            previousRightMidi = null,
+            nowMs = nowMs
+        )
+        repeat(15) {
+            nowMs += 15L
+            detector.processBuffer(silence, nowMs, rmsThreshold = 0.020f)
+        }
+
+        // Playing ONLY Do3 alone must NOT confirm Do3 + Do4
+        val do3Only = synthesizeChord(listOf(48 to 0.26f))
+        repeat(15) {
+            nowMs += 15L
+            val state = detector.processBuffer(do3Only, nowMs, rmsThreshold = 0.020f)
+            assertFalse("Do3 alone must not confirm exact octave Do3+Do4", state.bothConfirmed)
+        }
+
+        // Playing BOTH Do3 + Do4 simultaneously MUST confirm cleanly
+        detector.onTargetPairChanged(
+            leftMidi = 48,
+            rightMidi = 60,
+            previousLeftMidi = null,
+            previousRightMidi = null,
+            nowMs = nowMs
+        )
+        repeat(15) {
+            nowMs += 15L
+            detector.processBuffer(silence, nowMs, rmsThreshold = 0.020f)
+        }
+        val octaveChord = synthesizeChord(listOf(48 to 0.24f, 60 to 0.24f))
+        var confirmed = false
+        repeat(6) {
+            nowMs += 15L
+            if (detector.processBuffer(octaveChord, nowMs, rmsThreshold = 0.020f).bothConfirmed) {
+                confirmed = true
+            }
+        }
+        assertTrue("Simultaneous exact octave Do3 + Do4 should confirm for sheet music", confirmed)
+    }
+
+    @Test
     fun singleHandAloneNeverConfirmsTwoHandPairEvenOnPerfectFifth() {
         val detector = TwoHandChordDetector(sampleRate = sampleRate)
         var nowMs = 1000L
